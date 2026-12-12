@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
-	"github.com/tidwall/gjson"
 )
 
 const nativePassthroughCallerUserID = `{"device_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","account_uuid":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","session_id":"11111111-2222-4333-8444-555555555555"}`
@@ -39,7 +39,7 @@ func nativePassthroughHeaders() http.Header {
 }
 
 func nativePassthroughPayload(stream bool) []byte {
-	return []byte(fmt.Sprintf(`{"model":"caller-model","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.280; cc_entrypoint=cli; cch=00000;","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hello","cache_control":{"type":"ephemeral","ttl":"5m"}}]}],"metadata":{"user_id":%q,"caller_metadata":"preserve"},"safeguards":{"mode":"auto","open_field":{"future":true}},"thinking":{"type":"adaptive"},"caller_extension":{"nested":[1,2,3]},"stream":%t}`, nativePassthroughCallerUserID, stream))
+	return []byte(fmt.Sprintf(`{"model":"caller-model","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.321; cc_entrypoint=cli; cch=00000;","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hello","cache_control":{"type":"ephemeral","ttl":"5m"}}]}],"metadata":{"user_id":%q,"caller_metadata":"preserve"},"safeguards":{"mode":"auto","open_field":{"future":true}},"thinking":{"type":"adaptive"},"caller_extension":{"nested":[1,2,3]},"stream":%t}`, nativePassthroughCallerUserID, stream))
 }
 
 func nativePassthroughOAuthAuth(baseURL string) *cliproxyauth.Auth {
@@ -85,46 +85,46 @@ func assertNativePassthroughOAuthRequest(t *testing.T, body []byte, headers http
 		t.Fatalf("Content-Type = %q, want application/json fallback", got)
 	}
 
-	if got := gjson.GetBytes(body, "model").String(); got != "routed-model" {
+	if got := ojson.GetBytes(body, "model").String(); got != "routed-model" {
 		t.Fatalf("model = %q, want routed-model", got)
 	}
-	if got := gjson.GetBytes(body, "safeguards.mode").String(); got != "auto" {
+	if got := ojson.GetBytes(body, "safeguards.mode").String(); got != "auto" {
 		t.Fatalf("safeguards.mode = %q, want preserved", got)
 	}
-	if !gjson.GetBytes(body, "safeguards.open_field.future").Bool() {
+	if !ojson.GetBytes(body, "safeguards.open_field.future").Bool() {
 		t.Fatalf("safeguards open field changed: %s", body)
 	}
-	if got := gjson.GetBytes(body, "thinking.type").String(); got != "adaptive" {
+	if got := ojson.GetBytes(body, "thinking.type").String(); got != "adaptive" {
 		t.Fatalf("thinking.type = %q, want adaptive", got)
 	}
-	if got := gjson.GetBytes(body, "system.0.cache_control.ttl").String(); got != "1h" {
+	if got := ojson.GetBytes(body, "system.0.cache_control.ttl").String(); got != "1h" {
 		t.Fatalf("system cache ttl = %q, want 1h", got)
 	}
-	if got := gjson.GetBytes(body, "messages.0.content.0.cache_control.ttl").String(); got != "5m" {
+	if got := ojson.GetBytes(body, "messages.0.content.0.cache_control.ttl").String(); got != "5m" {
 		t.Fatalf("message cache ttl = %q, want 5m", got)
 	}
-	if got := gjson.GetBytes(body, "caller_extension.nested.2").Int(); got != 3 {
+	if got := ojson.GetBytes(body, "caller_extension.nested.2").Int(); got != 3 {
 		t.Fatalf("caller extension changed: %s", body)
 	}
-	if got := gjson.GetBytes(body, "stream").Bool(); got != wantStream {
+	if got := ojson.GetBytes(body, "stream").Bool(); got != wantStream {
 		t.Fatalf("stream = %t, want %t", got, wantStream)
 	}
 	for _, absent := range []string{"max_tokens", "context_management", "diagnostics", "betas"} {
-		if got := gjson.GetBytes(body, absent); got.Exists() {
+		if got := ojson.GetBytes(body, absent); got.Exists() {
 			t.Fatalf("unexpected synthesized %s = %s", absent, got.Raw)
 		}
 	}
-	userID := gjson.GetBytes(body, "metadata.user_id").String()
-	if got := gjson.Get(userID, "account_uuid").String(); got != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
+	userID := ojson.GetBytes(body, "metadata.user_id").String()
+	if got := ojson.Get(userID, "account_uuid").String(); got != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
 		t.Fatalf("metadata account_uuid = %q, want selected credential identity", got)
 	}
-	if got := gjson.Get(userID, "device_id").String(); got != strings.Repeat("0", 64) {
+	if got := ojson.Get(userID, "device_id").String(); got != strings.Repeat("0", 64) {
 		t.Fatalf("metadata device_id = %q, want selected credential device", got)
 	}
-	if got := gjson.GetBytes(body, "metadata.caller_metadata").String(); got != "preserve" {
+	if got := ojson.GetBytes(body, "metadata.caller_metadata").String(); got != "preserve" {
 		t.Fatalf("metadata.caller_metadata = %q, want preserved", got)
 	}
-	billing := gjson.GetBytes(body, "system.0.text").String()
+	billing := ojson.GetBytes(body, "system.0.text").String()
 	if strings.Contains(billing, "cch=00000;") || !strings.Contains(billing, "cch=") {
 		t.Fatalf("billing header was not signed: %q", billing)
 	}
@@ -163,7 +163,7 @@ func TestPrepareClaudeNativePassthroughRequestSignsExistingBillingBlockWithoutCC
 	if errPrepare != nil {
 		t.Fatalf("prepareClaudeNativePassthroughRequest() error = %v", errPrepare)
 	}
-	billing := gjson.GetBytes(body, "system.0.text").String()
+	billing := ojson.GetBytes(body, "system.0.text").String()
 	if !strings.Contains(billing, "cch=") || strings.Contains(billing, "cch=00000;") {
 		t.Fatalf("billing header = %q, want inserted and signed CCH", billing)
 	}
@@ -331,7 +331,7 @@ func TestClaudeExecutorNativePassthroughCountTokens(t *testing.T) {
 	if errCount != nil {
 		t.Fatalf("countTokensUpstream() error = %v", errCount)
 	}
-	if got := gjson.GetBytes(upstreamBody, "model").String(); got != "routed-model" {
+	if got := ojson.GetBytes(upstreamBody, "model").String(); got != "routed-model" {
 		t.Fatalf("count_tokens model = %q, want routed-model", got)
 	}
 	for path, want := range map[string]string{
@@ -339,13 +339,13 @@ func TestClaudeExecutorNativePassthroughCountTokens(t *testing.T) {
 		"thinking.type":           "adaptive",
 		"caller_extension.future": "true",
 	} {
-		got := gjson.GetBytes(upstreamBody, path)
+		got := ojson.GetBytes(upstreamBody, path)
 		if got.String() != want {
 			t.Fatalf("count_tokens %s = %s, want %s", path, got.Raw, want)
 		}
 	}
 	for _, absent := range []string{"metadata", "system", "context_management", "diagnostics", "betas"} {
-		if got := gjson.GetBytes(upstreamBody, absent); got.Exists() {
+		if got := ojson.GetBytes(upstreamBody, absent); got.Exists() {
 			t.Fatalf("count_tokens unexpected %s = %s", absent, got.Raw)
 		}
 	}
@@ -426,10 +426,10 @@ func TestClaudeExecutorNativePassthroughAPIKeyKeepsBodyIdentity(t *testing.T) {
 	if got := strings.Join(upstreamHeaders["anthropic-beta"], ","); got != headers.Get("Anthropic-Beta") {
 		t.Fatalf("Anthropic-Beta = %q, want caller list %q", got, headers.Get("Anthropic-Beta"))
 	}
-	if got := gjson.GetBytes(upstreamBody, "metadata.user_id").String(); got != nativePassthroughCallerUserID {
+	if got := ojson.GetBytes(upstreamBody, "metadata.user_id").String(); got != nativePassthroughCallerUserID {
 		t.Fatalf("metadata.user_id = %q, want caller identity unchanged", got)
 	}
-	if got := gjson.GetBytes(upstreamBody, "system.0.text").String(); !strings.Contains(got, "cch=00000;") {
+	if got := ojson.GetBytes(upstreamBody, "system.0.text").String(); !strings.Contains(got, "cch=00000;") {
 		t.Fatalf("API-key CCH changed unexpectedly: %q", got)
 	}
 }

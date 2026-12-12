@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
-	"github.com/tidwall/gjson"
 )
 
 // The cloak adds Claude Code's refusal fallback only when
@@ -54,10 +54,10 @@ func TestClaudeExecutor_CloakedOpus55RefusalFallbackIsOptIn(t *testing.T) {
 				cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatClaude}); errExecute != nil {
 				t.Fatal(errExecute)
 			}
-			if !strings.Contains(gjson.GetBytes(sentBody, "system.0.text").String(), "cc_turn_origin=human;") {
+			if !strings.Contains(ojson.GetBytes(sentBody, "system.0.text").String(), "cc_turn_origin=human;") {
 				t.Fatalf("request was not cloaked: %s", sentBody)
 			}
-			if got := gjson.GetBytes(sentBody, "fallbacks"); tt.wantFallback == "" && got.Exists() {
+			if got := ojson.GetBytes(sentBody, "fallbacks"); tt.wantFallback == "" && got.Exists() {
 				t.Errorf("fallbacks = %s, want none", got.Raw)
 			} else if tt.wantFallback != "" && (len(got.Array()) != 1 || got.Get("0.model").String() != tt.wantFallback) {
 				t.Errorf("fallbacks = %s, want [{model:%s}]", got.Raw, tt.wantFallback)

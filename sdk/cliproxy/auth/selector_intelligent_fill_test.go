@@ -77,7 +77,7 @@ func TestIntelligentFillSelectorAvailabilityAndWebsocket(t *testing.T) {
 	}
 }
 
-func TestIntelligentFillLegacyPickResolvesAliasesWithoutRecheckingCooldowns(t *testing.T) {
+func TestIntelligentFillLegacyPickResolvesAliases(t *testing.T) {
 	manager := NewManager(nil, nil, nil)
 	manager.SetSelector(NewIntelligentFillSelector(manager))
 	if manager.useSchedulerFastPath() {
@@ -89,13 +89,9 @@ func TestIntelligentFillLegacyPickResolvesAliasesWithoutRecheckingCooldowns(t *t
 	})
 	now := time.Now()
 	for _, id := range []string{"if-legacy-a", "if-legacy-b"} {
-		auth := registerUsageAuth(t, manager, id, "claude")
-		// A stale alias cooldown is unrelated to the resolved model. The
-		// manager has already checked that canonical model before Pick.
-		auth.ModelStates = map[string]*ModelState{"friendly": {Unavailable: true, NextRetryAfter: now.Add(time.Hour)}}
-		if _, err := manager.Update(context.Background(), auth); err != nil {
-			t.Fatal(err)
-		}
+		// Cooldowns are the manager's job (upstream also blocks on an alias
+		// cooldown before Pick); the selector only resolves the alias for scopes.
+		registerUsageAuth(t, manager, id, "claude")
 		registry.GetGlobalRegistry().RegisterClient(id, "claude", []*registry.ModelInfo{{ID: "friendly"}})
 		t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(id) })
 	}

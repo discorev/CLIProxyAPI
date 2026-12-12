@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
-	"github.com/tidwall/gjson"
 )
 
 // runResponsesTurns drives turns of a Responses conversation through
@@ -413,7 +413,7 @@ func TestCodexHTTPWebsocketWithoutConversationUsesHTTP(t *testing.T) {
 	auth := newPooledCodexOAuth("auth-a", upstream.server.URL)
 	req := responsesRequest("", []string{userInputItem("q1")})
 	req.Payload = []byte(strings.Replace(string(req.Payload), `"prompt_cache_key":"",`, "", 1))
-	if gjson.GetBytes(req.Payload, "prompt_cache_key").Exists() {
+	if ojson.GetBytes(req.Payload, "prompt_cache_key").Exists() {
 		t.Fatalf("test payload still has prompt_cache_key: %s", req.Payload)
 	}
 	result, err := exec.ExecuteStream(context.Background(), auth, req, responsesOptions(true))
@@ -557,10 +557,10 @@ func TestCodexHTTPWebsocketMovesTurnHeadersIntoClientMetadata(t *testing.T) {
 		t.Fatalf("messages = %d, want 1", len(messages))
 	}
 	payload := messages[0].payload
-	if got := gjson.GetBytes(payload, `client_metadata.x-codex-turn-state`).String(); got != "turn-state-1" {
+	if got := ojson.GetBytes(payload, `client_metadata.x-codex-turn-state`).String(); got != "turn-state-1" {
 		t.Fatalf("client_metadata turn state = %q: %s", got, payload)
 	}
-	if got := gjson.GetBytes(payload, `client_metadata.x-codex-turn-metadata`).String(); got != `{"turn_id":"t1"}` {
+	if got := ojson.GetBytes(payload, `client_metadata.x-codex-turn-metadata`).String(); got != `{"turn_id":"t1"}` {
 		t.Fatalf("client_metadata turn metadata = %q: %s", got, payload)
 	}
 }

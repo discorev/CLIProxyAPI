@@ -5,12 +5,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // resolveAccessProgramRoute applies resolveAccessProgramModel to the model the
@@ -58,7 +57,7 @@ func (h *BaseAPIHandler) resolveAccessProgramModel(modelName string, rawJSON []b
 		}
 		return modelName, nil
 	}
-	program := strings.ToLower(strings.TrimSpace(gjson.GetBytes(rawJSON, "access_programs.cyber").String()))
+	program := strings.ToLower(strings.TrimSpace(ojson.GetBytes(rawJSON, "access_programs.cyber").String()))
 	if program == "" || program == "standard" {
 		return modelName, nil
 	}
@@ -81,7 +80,7 @@ func (h *BaseAPIHandler) resolveAccessProgramModel(modelName string, rawJSON []b
 // which may contain client-supplied model names.
 func accessProgramModelNotFound(message string) *interfaces.ErrorMessage {
 	body := `{"error":{"message":"","type":"invalid_request_error","code":"model_not_found","param":"model"}}`
-	body, errSet := sjson.Set(body, "error.message", message)
+	body, errSet := ojson.Set(body, "error.message", message)
 	if errSet != nil {
 		body = `{"error":{"message":"model is not available with the requested access program","type":"invalid_request_error","code":"model_not_found","param":"model"}}`
 	}

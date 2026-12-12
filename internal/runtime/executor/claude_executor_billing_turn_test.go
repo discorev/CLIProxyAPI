@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
-	"github.com/tidwall/gjson"
 )
 
 func TestClaudeBillingTurnIndexCountsInputTurnsNotToolLoops(t *testing.T) {
@@ -65,7 +65,7 @@ func TestGenerateBillingHeaderMatches2_1_325FieldOrder(t *testing.T) {
 	t.Parallel()
 
 	const promptID = "00000000-0000-4000-8000-000000000001"
-	got := generateBillingHeader(true, "2.1.325", "hello world", "cli", "", false, "req_011CAAAAAAAAAAAAAAAAAAAA", promptID, 2, "human")
+	got := generateBillingHeaderWithTurn(true, "2.1.325", "hello world", "cli", "", false, "req_011CAAAAAAAAAAAAAAAAAAAA", promptID, "human", 2, 2, true)
 	want := "x-anthropic-billing-header: cc_version=2.1.325." + computeFingerprint("hello world", "2.1.325") +
 		"; cc_entrypoint=cli; cch=00000; cc_prev_req=req_011CAAAAAAAAAAAAAAAAAAAA; cc_prompt_id=" + promptID +
 		"; cc_turn_origin=human; cc_prompt_index=2; cc_turn_index=2;"
@@ -77,9 +77,9 @@ func TestGenerateBillingHeaderMatches2_1_325FieldOrder(t *testing.T) {
 		name   string
 		header string
 	}{
-		{name: "subagent has no turn origin", header: generateBillingHeader(true, "2.1.325", "x", "cli", "", true, "", promptID, 1)},
-		{name: "unsigned path omits attribution", header: generateBillingHeader(false, "2.1.325", "x", "cli", "", false, "", promptID, 1, "human")},
-		{name: "no counted turn", header: generateBillingHeader(true, "2.1.325", "x", "cli", "", false, "", promptID, 0, "human")},
+		{name: "subagent has no turn origin", header: generateBillingHeaderWithTurn(true, "2.1.325", "x", "cli", "", true, "", promptID, "", 1, 1, true)},
+		{name: "unsigned path omits attribution", header: generateBillingHeaderWithTurn(false, "2.1.325", "x", "cli", "", false, "", promptID, "human", 1, 1, true)},
+		{name: "no counted turn", header: generateBillingHeaderWithTurn(true, "2.1.325", "x", "cli", "", false, "", promptID, "human", 0, 0, false)},
 	} {
 		if strings.Contains(tt.header, "cc_prompt_index") || strings.Contains(tt.header, "cc_turn_index") {
 			t.Errorf("%s: unexpected turn position in %q", tt.name, tt.header)
@@ -95,7 +95,7 @@ func TestClaudeBillingHeaderCountsLeadingUserRunOnce(t *testing.T) {
 	const promptID = "00000000-0000-4000-8000-000000000001"
 	body := []byte(`{"model":"claude-opus-5-5","messages":[{"role":"user","content":"context"},{"role":"user","content":"hi"}]}`)
 	out := checkSystemInstructionsWithSigningModeAt(body, false, true, "2.1.325", "cli", "", "2026-01-01", false, "", promptID, false, "human")
-	billing := gjson.GetBytes(out, "system.0.text").String()
+	billing := ojson.GetBytes(out, "system.0.text").String()
 	if !strings.HasSuffix(billing, "; cc_turn_origin=human; cc_prompt_index=1; cc_turn_index=1;") {
 		t.Fatalf("billing header = %q, want prompt and turn index 1", billing)
 	}

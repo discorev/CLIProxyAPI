@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tidwall/gjson"
+	"github.com/MoeForge/moego/ojson"
 )
 
 // Limits of Claude Code 2.1.325's x-claude-code-sandy-plover (tools used) header.
@@ -46,11 +46,11 @@ var claudeToolsUsedCoreTools = map[string]bool{
 func ClaudeToolsUsedHeaderValue(body []byte) string {
 	seen := make(map[string]bool)
 	var names []string
-	gjson.GetBytes(body, "messages").ForEach(func(_, message gjson.Result) bool {
+	ojson.GetBytes(body, "messages").ForEach(func(_, message ojson.Result) bool {
 		if message.Get("role").String() != "assistant" {
 			return true
 		}
-		message.Get("content").ForEach(func(_, block gjson.Result) bool {
+		message.Get("content").ForEach(func(_, block ojson.Result) bool {
 			if block.Get("type").String() != "tool_use" {
 				return true
 			}

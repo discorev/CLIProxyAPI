@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginhost"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
 	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/thinking/provider/claude"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
-	"github.com/tidwall/gjson"
 )
 
 func loadUpstreamFixture(t *testing.T, name, idKey string) []coreauth.UpstreamModel {
@@ -162,7 +162,7 @@ func TestDiscoverClaudeAdaptiveOnlyModelSkipsManualThinking(t *testing.T) {
 			if errApply != nil {
 				t.Fatalf("%s: %v", model, errApply)
 			}
-			if got := gjson.GetBytes(body, "thinking.type").String(); got != "adaptive" || gjson.GetBytes(body, "thinking.budget_tokens").Exists() {
+			if got := ojson.GetBytes(body, "thinking.type").String(); got != "adaptive" || ojson.GetBytes(body, "thinking.budget_tokens").Exists() {
 				t.Fatalf("%s sent manual thinking to an adaptive-only model: %s", model, body)
 			}
 		}

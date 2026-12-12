@@ -44,7 +44,7 @@ func TestOAuthModelListRequests(t *testing.T) {
 						_, _ = fmt.Fprint(w, `{"data":[{"id":"claude-mythos-5-1"}],"has_more":false}`)
 					}
 				} else if provider == "meta" {
-					if req.URL.Path != "/muse-code/models" || req.Header.Get("Accept") != "application/json" || req.Header.Get("User-Agent") != metaUserAgent || req.Header.Get("X-Client-Id") != "tbh:tui" {
+					if req.URL.Path != "/muse-code/models" || req.Header.Get("Accept") != "application/json" || req.Header.Get("User-Agent") != metaUserAgent() || req.Header.Get("X-Client-Id") != metaClientSurface {
 						t.Errorf("wrong Meta model request: %s %v", req.URL, req.Header)
 					}
 					_, _ = fmt.Fprint(w, `{"object":"list","data":[{"id":" muse-spark-1.3 "},{"id":"muse-wonder-full-1.0","metadata":{"muse-code":{"is_hidden":true}}},{"id":" "},{}]}`)

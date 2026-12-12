@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 	"sort"
 
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
+	"github.com/MoeForge/moego/ojson"
 )
 
 // codexWSDigest is the hash of one canonicalized JSON value.
@@ -52,7 +51,7 @@ var codexWSRequestPropertyIgnored = map[string]struct{}{
 // It returns an invalid shape when the body is not an object with an input array;
 // such requests are always sent in full.
 func newCodexWSRequestShape(body []byte) codexWSRequestShape {
-	root := gjson.ParseBytes(body)
+	root := ojson.ParseBytes(body)
 	if !root.IsObject() {
 		return codexWSRequestShape{}
 	}
@@ -67,7 +66,7 @@ func newCodexWSRequestShape(body []byte) codexWSRequestShape {
 	}
 	var props []property
 	ok := true
-	root.ForEach(func(key, value gjson.Result) bool {
+	root.ForEach(func(key, value ojson.Result) bool {
 		name := key.String()
 		if _, ignored := codexWSRequestPropertyIgnored[name]; ignored {
 			return true
@@ -305,9 +304,9 @@ func buildCodexWSIncrementalBody(body []byte, responseID string, items []string)
 		buf.WriteString(item)
 	}
 	buf.WriteByte(']')
-	out, err := sjson.SetRawBytes(body, "input", buf.Bytes())
+	out, err := ojson.SetRawBytes(body, "input", buf.Bytes())
 	if err != nil {
 		return nil, err
 	}
-	return sjson.SetBytes(out, "previous_response_id", responseID)
+	return ojson.SetBytes(out, "previous_response_id", responseID)
 }

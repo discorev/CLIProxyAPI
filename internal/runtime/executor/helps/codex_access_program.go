@@ -5,11 +5,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	log "github.com/sirupsen/logrus"
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // codexAccessProgramWarnInterval limits echo mismatch warnings per credential and model.
@@ -41,7 +40,7 @@ func CodexAccessProgramRoute(auth *cliproxyauth.Auth, model string) (string, str
 // RequestedCodexAccessProgram returns the non-standard access_programs.cyber a
 // client body asks for, lowercased, or "" for a standard or absent program.
 func RequestedCodexAccessProgram(body []byte) string {
-	program := strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "access_programs.cyber").String()))
+	program := strings.ToLower(strings.TrimSpace(ojson.GetBytes(body, "access_programs.cyber").String()))
 	if program == "standard" {
 		return ""
 	}
@@ -55,10 +54,21 @@ func ApplyCodexAccessProgram(body []byte, program string) []byte {
 	if program == "" {
 		return body
 	}
-	if current := gjson.GetBytes(body, "access_programs"); current.Exists() && !current.IsObject() {
-		body, _ = sjson.DeleteBytes(body, "access_programs")
+	if current := ojson.GetBytes(body, "access_programs"); current.Exists() && !current.IsObject() {
+		body, _ = ojson.DeleteBytes(body, "access_programs")
 	}
 	return SetStringIfDifferent(body, "access_programs.cyber", program)
+}
+
+// ApplyCodexAccessProgramDoc is ApplyCodexAccessProgram for a request document.
+func ApplyCodexAccessProgramDoc(doc *ojson.Doc, program string) {
+	if program == "" || doc == nil {
+		return
+	}
+	if current := doc.Get("access_programs"); current.Exists() && !current.IsObject() {
+		_ = doc.Delete("access_programs")
+	}
+	SetStringIfDifferentDoc(doc, "access_programs.cyber", program)
 }
 
 // CodexAccessProgramEcho compares the access program upstream echoes in
@@ -71,7 +81,7 @@ type CodexAccessProgramEcho struct {
 
 // NewCodexAccessProgramEcho records the access program of the final upstream body.
 func NewCodexAccessProgramEcho(auth *cliproxyauth.Auth, model string, body []byte) CodexAccessProgramEcho {
-	echo := CodexAccessProgramEcho{model: model, sent: gjson.GetBytes(body, "access_programs.cyber").String()}
+	echo := CodexAccessProgramEcho{model: model, sent: ojson.GetBytes(body, "access_programs.cyber").String()}
 	if auth != nil {
 		echo.authID = auth.ID
 	}
@@ -84,12 +94,12 @@ func (e CodexAccessProgramEcho) Observe(payload []byte) {
 	if e.sent == "" {
 		return
 	}
-	switch gjson.GetBytes(payload, "type").String() {
+	switch ojson.GetBytes(payload, "type").String() {
 	case "response.created", "response.completed":
 	default:
 		return
 	}
-	served := gjson.GetBytes(payload, "response.access_programs.cyber")
+	served := ojson.GetBytes(payload, "response.access_programs.cyber")
 	if !served.Exists() || served.String() == e.sent {
 		return
 	}

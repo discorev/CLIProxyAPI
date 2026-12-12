@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	log "github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
-	"github.com/tidwall/gjson"
 )
 
 func TestCodexAccessProgramRoute(t *testing.T) {
@@ -40,7 +40,7 @@ func TestApplyCodexAccessProgramOverwritesClientValue(t *testing.T) {
 		`{"model":"gpt-6-sol","access_programs":"standard"}`,
 	} {
 		got := ApplyCodexAccessProgram([]byte(body), "daybreak_blue")
-		if program := gjson.GetBytes(got, "access_programs.cyber").String(); program != "daybreak_blue" {
+		if program := ojson.GetBytes(got, "access_programs.cyber").String(); program != "daybreak_blue" {
 			t.Fatalf("ApplyCodexAccessProgram(%s) = %s", body, got)
 		}
 	}
@@ -112,7 +112,7 @@ func TestCodexWSDeltaKeepsAccessProgram(t *testing.T) {
 	if errBuild != nil {
 		t.Fatal(errBuild)
 	}
-	if got := gjson.GetBytes(body, "access_programs.cyber").String(); got != "daybreak_blue" || gjson.GetBytes(body, "previous_response_id").String() != "resp_1" {
+	if got := ojson.GetBytes(body, "access_programs.cyber").String(); got != "daybreak_blue" || ojson.GetBytes(body, "previous_response_id").String() != "resp_1" {
 		t.Fatalf("delta body lost the access program: %s", body)
 	}
 

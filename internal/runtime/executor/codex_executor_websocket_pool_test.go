@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	internalcache "github.com/router-for-me/CLIProxyAPI/v8/internal/cache"
@@ -21,8 +22,6 @@ import (
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // fakeCodexUpstream emulates the ChatGPT Codex Responses endpoint on both
@@ -115,7 +114,7 @@ func (f *fakeCodexUpstream) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Codex-Primary-Used-Percent", "13")
 	for _, event := range f.responseEvents(fmt.Sprintf("resp_http_%d", n), n, body.Bytes()) {
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", gjson.GetBytes(event, "type").String(), event)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ojson.GetBytes(event, "type").String(), event)
 	}
 }
 
@@ -149,7 +148,7 @@ func (f *fakeCodexUpstream) serveConn(connID int, conn *websocket.Conn) {
 			lastResponseID = ""
 		}
 		if !scripted {
-			previous := gjson.GetBytes(payload, "previous_response_id").String()
+			previous := ojson.GetBytes(payload, "previous_response_id").String()
 			if previous != "" && previous != lastResponseID {
 				reply.events = [][]byte{[]byte(`{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"previous_response_not_found","message":"Previous response not found."}}`)}
 			} else {
@@ -186,7 +185,7 @@ func (f *fakeCodexUpstream) responseEvents(responseID string, turn int, request 
 		// Like the real backend, reasoning summaries are only produced when the
 		// request asks for them.
 		summary := "[]"
-		if mode := gjson.GetBytes(request, "reasoning.summary").String(); mode != "" && mode != "none" {
+		if mode := ojson.GetBytes(request, "reasoning.summary").String(); mode != "" && mode != "none" {
 			summary = fmt.Sprintf(`[{"type":"summary_text","text":"thinking %d"}]`, turn)
 		}
 		items = append(items, fmt.Sprintf(`{"id":"rs_%s","type":"reasoning","summary":%s,"encrypted_content":"%s"}`, responseID, summary, validCodexReasoningEncryptedContentForTestSeed(byte(turn))))
@@ -270,8 +269,8 @@ func newPooledCodexOAuth(id string, baseURL string) *cliproxyauth.Auth {
 
 func responsesRequest(promptCacheKey string, input []string) cliproxyexecutor.Request {
 	payload := []byte(`{"model":"gpt-5.4","stream":true,"instructions":"be brief","reasoning":{"effort":"medium","summary":"auto"},"include":["reasoning.encrypted_content"],"store":false}`)
-	payload, _ = sjson.SetBytes(payload, "prompt_cache_key", promptCacheKey)
-	payload, _ = sjson.SetRawBytes(payload, "input", []byte("["+strings.Join(input, ",")+"]"))
+	payload, _ = ojson.SetBytes(payload, "prompt_cache_key", promptCacheKey)
+	payload, _ = ojson.SetRawBytes(payload, "input", []byte("["+strings.Join(input, ",")+"]"))
 	return cliproxyexecutor.Request{Model: "gpt-5.4", Payload: payload}
 }
 
@@ -288,12 +287,12 @@ func userInputItem(text string) string {
 func codexCLIEcho(t *testing.T, item string) string {
 	t.Helper()
 	out := []byte(item)
-	out, _ = sjson.DeleteBytes(out, "id")
-	out, _ = sjson.DeleteBytes(out, "status")
-	if gjson.GetBytes(out, "type").String() == "message" {
-		for i := range gjson.GetBytes(out, "content").Array() {
-			out, _ = sjson.DeleteBytes(out, fmt.Sprintf("content.%d.annotations", i))
-			out, _ = sjson.DeleteBytes(out, fmt.Sprintf("content.%d.logprobs", i))
+	out, _ = ojson.DeleteBytes(out, "id")
+	out, _ = ojson.DeleteBytes(out, "status")
+	if ojson.GetBytes(out, "type").String() == "message" {
+		for i := range ojson.GetBytes(out, "content").Array() {
+			out, _ = ojson.DeleteBytes(out, fmt.Sprintf("content.%d.annotations", i))
+			out, _ = ojson.DeleteBytes(out, fmt.Sprintf("content.%d.logprobs", i))
 		}
 	}
 	return string(out)
@@ -324,11 +323,11 @@ func completedOutputFromSSE(t *testing.T, stream []byte) []string {
 			continue
 		}
 		data := bytes.TrimSpace(line[5:])
-		if gjson.GetBytes(data, "type").String() != "response.completed" {
+		if ojson.GetBytes(data, "type").String() != "response.completed" {
 			continue
 		}
 		var items []string
-		for _, item := range gjson.GetBytes(data, "response.output").Array() {
+		for _, item := range ojson.GetBytes(data, "response.output").Array() {
 			items = append(items, item.Raw)
 		}
 		return items
@@ -338,7 +337,7 @@ func completedOutputFromSSE(t *testing.T, stream []byte) []string {
 }
 
 func isIncremental(payload []byte) bool {
-	return gjson.GetBytes(payload, "previous_response_id").String() != ""
+	return ojson.GetBytes(payload, "previous_response_id").String() != ""
 }
 
 func TestCodexHTTPWebsocketResponsesStreamSendsIncrementalTurns(t *testing.T) {
@@ -379,13 +378,13 @@ func TestCodexHTTPWebsocketResponsesStreamSendsIncrementalTurns(t *testing.T) {
 		if !isIncremental(payload) {
 			t.Fatalf("turn %d was not incremental: %s", i+1, payload)
 		}
-		if got := len(gjson.GetBytes(payload, "input").Array()); got != 1 {
+		if got := len(ojson.GetBytes(payload, "input").Array()); got != 1 {
 			t.Fatalf("turn %d incremental input has %d items, want only the new user message: %s", i+1, got, payload)
 		}
-		if gjson.GetBytes(payload, "type").String() != "response.create" {
-			t.Fatalf("turn %d type = %q", i+1, gjson.GetBytes(payload, "type").String())
+		if ojson.GetBytes(payload, "type").String() != "response.create" {
+			t.Fatalf("turn %d type = %q", i+1, ojson.GetBytes(payload, "type").String())
 		}
-		if gjson.GetBytes(payload, "instructions").String() != "be brief" || gjson.GetBytes(payload, "prompt_cache_key").String() != "conv-stream" {
+		if ojson.GetBytes(payload, "instructions").String() != "be brief" || ojson.GetBytes(payload, "prompt_cache_key").String() != "conv-stream" {
 			t.Fatalf("turn %d dropped request properties: %s", i+1, payload)
 		}
 	}
@@ -452,10 +451,10 @@ func TestCodexHTTPWebsocketDeltaHitRateBySourceFormat(t *testing.T) {
 				for turn := 1; turn <= 3; turn++ {
 					payload := responsesRequest("conv-"+sc.name, history).Payload
 					if sc.toolCalls {
-						payload, _ = sjson.SetRawBytes(payload, "tools", []byte(`[{"type":"function","name":"shell","description":"run","parameters":{"type":"object","properties":{"cmd":{"type":"string"}}}}]`))
+						payload, _ = ojson.SetRawBytes(payload, "tools", []byte(`[{"type":"function","name":"shell","description":"run","parameters":{"type":"object","properties":{"cmd":{"type":"string"}}}}]`))
 					}
 					out := codexHTTPWebsocketTurn(t, exec, auth, sc.format, payload, nil)
-					for _, item := range gjson.GetBytes(out, "output").Array() {
+					for _, item := range ojson.GetBytes(out, "output").Array() {
 						history = append(history, codexCLIEcho(t, item.Raw))
 						if item.Get("type").String() == "function_call" {
 							history = append(history, fmt.Sprintf(`{"type":"function_call_output","call_id":%q,"output":"ok"}`, item.Get("call_id").String()))
@@ -470,20 +469,20 @@ func TestCodexHTTPWebsocketDeltaHitRateBySourceFormat(t *testing.T) {
 				for turn := 1; turn <= 3; turn++ {
 					payload := []byte(`{"model":"gpt-5.4","prompt_cache_key":"conv-chat"}`)
 					if sc.toolCalls {
-						payload, _ = sjson.SetRawBytes(payload, "tools", []byte(`[{"type":"function","function":{"name":"shell","description":"run","parameters":{"type":"object","properties":{"cmd":{"type":"string"}}}}}]`))
+						payload, _ = ojson.SetRawBytes(payload, "tools", []byte(`[{"type":"function","function":{"name":"shell","description":"run","parameters":{"type":"object","properties":{"cmd":{"type":"string"}}}}}]`))
 					}
-					payload, _ = sjson.SetRawBytes(payload, "messages", []byte("["+strings.Join(messages, ",")+"]"))
+					payload, _ = ojson.SetRawBytes(payload, "messages", []byte("["+strings.Join(messages, ",")+"]"))
 					out := codexHTTPWebsocketTurn(t, exec, auth, sc.format, payload, nil)
-					message := gjson.GetBytes(out, "choices.0.message")
+					message := ojson.GetBytes(out, "choices.0.message")
 					assistant := []byte(`{"role":"assistant"}`)
-					if content := message.Get("content"); content.Type == gjson.String {
-						assistant, _ = sjson.SetBytes(assistant, "content", content.String())
+					if content := message.Get("content"); content.Type == ojson.String {
+						assistant, _ = ojson.SetBytes(assistant, "content", content.String())
 					} else {
-						assistant, _ = sjson.SetRawBytes(assistant, "content", []byte("null"))
+						assistant, _ = ojson.SetRawBytes(assistant, "content", []byte("null"))
 					}
 					calls := message.Get("tool_calls").Array()
 					if len(calls) > 0 {
-						assistant, _ = sjson.SetRawBytes(assistant, "tool_calls", []byte(message.Get("tool_calls").Raw))
+						assistant, _ = ojson.SetRawBytes(assistant, "tool_calls", []byte(message.Get("tool_calls").Raw))
 					}
 					messages = append(messages, string(assistant))
 					for _, call := range calls {
@@ -500,18 +499,18 @@ func TestCodexHTTPWebsocketDeltaHitRateBySourceFormat(t *testing.T) {
 				for turn := 1; turn <= 3; turn++ {
 					payload := []byte(`{"model":"gpt-5.4","max_tokens":1024}`)
 					if sc.thinking != "" {
-						payload, _ = sjson.SetRawBytes(payload, "thinking", []byte(sc.thinking))
+						payload, _ = ojson.SetRawBytes(payload, "thinking", []byte(sc.thinking))
 					}
 					if sc.toolCalls {
-						payload, _ = sjson.SetRawBytes(payload, "tools", []byte(`[{"name":"shell","description":"run","input_schema":{"type":"object","properties":{"cmd":{"type":"string"}}}}]`))
+						payload, _ = ojson.SetRawBytes(payload, "tools", []byte(`[{"name":"shell","description":"run","input_schema":{"type":"object","properties":{"cmd":{"type":"string"}}}}]`))
 					}
-					payload, _ = sjson.SetRawBytes(payload, "messages", []byte("["+strings.Join(messages, ",")+"]"))
+					payload, _ = ojson.SetRawBytes(payload, "messages", []byte("["+strings.Join(messages, ",")+"]"))
 					out := codexHTTPWebsocketTurn(t, exec, auth, sc.format, payload, headers)
 					assistant := []byte(`{"role":"assistant"}`)
-					assistant, _ = sjson.SetRawBytes(assistant, "content", []byte(gjson.GetBytes(out, "content").Raw))
+					assistant, _ = ojson.SetRawBytes(assistant, "content", []byte(ojson.GetBytes(out, "content").Raw))
 					messages = append(messages, string(assistant))
 					var blocks []string
-					for _, block := range gjson.GetBytes(out, "content").Array() {
+					for _, block := range ojson.GetBytes(out, "content").Array() {
 						if block.Get("type").String() == "tool_use" {
 							blocks = append(blocks, fmt.Sprintf(`{"type":"tool_result","tool_use_id":%q,"content":"ok"}`, block.Get("id").String()))
 						}
