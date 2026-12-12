@@ -2,15 +2,15 @@ package helps
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/MoeForge/moego/json"
+	"github.com/MoeForge/moego/ojson"
+	"github.com/MoeForge/moego/regexp"
 	"github.com/google/uuid"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
-	"github.com/tidwall/gjson"
 )
 
 const (
@@ -26,11 +26,7 @@ const (
 	claudeDefaultStainlessTimeout = "600"
 )
 
-var (
-	claudeCodeUserAgentPattern        = regexp.MustCompile(`(?i)^claude-cli/`)
-	claudeCodeUserAgentDetailsPattern = regexp.MustCompile(`(?i)^claude-cli/\S+\s+\(external,\s*([^,)]+)(?:,\s*agent-sdk/([^,)]+))?`)
-	claudeCodeNativeUserAgentPattern  = regexp.MustCompile(`(?i)^claude-cli/[0-9]+\.[0-9]+\.[0-9]+\s+\(external,\s*[^,)]+(?:,\s*agent-sdk/[0-9]+\.[0-9]+\.[0-9]+)?\)$`)
-)
+var claudeCodeUserAgentPattern = regexp.MustCompile(`(?i)^claude-cli/`)
 
 var claudeCodeSubclientByEntrypoint = map[string]string{
 	"cli":                       "claude-code-cli",
@@ -60,18 +56,55 @@ var claudeCodeSubclientByEntrypoint = map[string]string{
 	"claude-coworker-terminal":  "claude-coworker-terminal",
 }
 
-// Only product surfaces backed by the Claude Code binary are eligible for
-// pass-through. The Agent SDK entrypoints (sdk-ts, sdk-py) spawn the same
-// binary in stream-json mode, so their wire behavior matches the CLI. Other
-// first-party-looking entrypoints are cloaked until their CPA-reachable
-// request shape has been captured and reviewed. Hosts that embed the Agent SDK
-// may set their own entrypoint (e.g. t3-code); see isNativeClaudeEntrypoint.
+// Only product surfaces with verified 2.1.220+ wire behavior are eligible for
+// pass-through by default. The Agent SDK entrypoints (sdk-ts, sdk-py) spawn the
+// Claude Code binary in stream-json mode, so their wire behavior matches the CLI.
+// Other first-party-looking entrypoints are cloaked until their CPA-reachable
+// request shape has been captured and reviewed, or until they are allowlisted
+// in header-defaults.native-entrypoints. Hosts that embed the Agent SDK may set
+// their own entrypoint (e.g. t3-code); see isNativeClaudeEntrypoint.
 var nativeClaudeEntrypoints = map[string]bool{
 	"cli":           true,
 	"sdk-cli":       true,
 	"sdk-ts":        true,
 	"sdk-py":        true,
 	"claude-vscode": true,
+}
+
+// isNativeClaudeEntrypoint reports whether a Claude Code User-Agent comes from
+// the Claude Code binary. A versioned agent-sdk suffix is only added when the
+// Agent SDK spawns the binary, so any host-chosen entrypoint qualifies with it.
+// Without the suffix (interactive CLI, VS Code) the entrypoint must be listed
+// or allowlisted in header-defaults.native-entrypoints.
+func isNativeClaudeEntrypoint(entrypoint, agentSDKVersion string, cfg *config.Config) bool {
+	entrypoint = strings.ToLower(strings.TrimSpace(entrypoint))
+	if entrypoint == "" {
+		return false
+	}
+	if nativeClaudeEntrypoints[entrypoint] || claudePackageVersionPattern.MatchString(agentSDKVersion) {
+		return true
+	}
+	if cfg == nil {
+		return false
+	}
+	for _, candidate := range cfg.ClaudeHeaderDefaults.NativeEntrypoints {
+		if strings.EqualFold(strings.TrimSpace(candidate), entrypoint) {
+			return true
+		}
+	}
+	return false
+}
+
+func claudeSubclientForEntrypoint(entrypoint string, cfg *config.Config) string {
+	entrypoint = strings.ToLower(strings.TrimSpace(entrypoint))
+	if subclient := claudeCodeSubclientByEntrypoint[entrypoint]; subclient != "" {
+		return subclient
+	}
+	// Agent SDK hosts with their own entrypoint get no invented subclient.
+	if isNativeClaudeEntrypoint(entrypoint, "", cfg) {
+		return "claude-code-" + entrypoint
+	}
+	return ""
 }
 
 type claudeCodeHelperShape uint8
@@ -151,6 +184,7 @@ var measuredClaudeCodeHelperBetaProfiles = map[string]claudeCodeHelperShape{
 // a client that only copied its User-Agent.
 type ClaudeCodeRequestDetection struct {
 	Confirmed         bool
+	ConfirmedShape    bool
 	NativePassthrough bool
 	StrongSignals     bool
 	NativeClient      bool
@@ -168,44 +202,59 @@ type ClaudeCodeRequestDetection struct {
 // applies CPA's native-client policy. Standard Messages requests require all
 // four strong signals; count_tokens omits metadata.user_id. A separate narrow
 // profile recognizes measured native Haiku helper requests that intentionally
-// omit claude-code-20250219. Generic sdk-ts/sdk-py Agent SDK entrypoints remain
-// unconfirmed and receive CLI cloaking.
+// omit claude-code-20250219. Unverified entrypoints (such as generic sdk-py)
+// remain unconfirmed by default and receive CLI cloaking unless cloak_mode is
+// never or the entrypoint is allowlisted in header-defaults.native-entrypoints.
 func DetectClaudeCodeRequest(headers http.Header, payload []byte, countTokens bool, configs ...*config.Config) ClaudeCodeRequestDetection {
 	var cfg *config.Config
 	if len(configs) > 0 {
 		cfg = configs[0]
 	}
-	userAgent := headerValue(headers, "User-Agent")
-	entrypoint, agentSDKVersion := parseClaudeCodeUserAgentDetails(userAgent)
+	userAgent, validUserAgent := parseClaudeCodeUserAgent(headerValue(headers, "User-Agent"))
+	entrypoint := userAgent.entrypoint
+	subclient := claudeSubclientForEntrypoint(entrypoint, cfg)
 	detection := ClaudeCodeRequestDetection{
-		XAppCLI:         headerValue(headers, "X-App") == "cli",
-		UserAgent:       plausibleClaudeCodeUserAgent(userAgent, cfg),
+		XAppCLI:         isNativeClaudeXApp(headerValue(headers, "X-App")),
+		UserAgent:       validUserAgent && plausibleClaudeCodeVersion(userAgent.version, cfg),
 		BetasPresent:    headerContainsClaudeCodeBeta(headers),
 		Entrypoint:      entrypoint,
-		Subclient:       claudeCodeSubclientByEntrypoint[entrypoint],
-		AgentSDKVersion: agentSDKVersion,
+		Subclient:       subclient,
+		AgentSDKVersion: userAgent.agentSDKVersion,
 	}
 
-	metadataUserID := gjson.GetBytes(payload, "metadata.user_id")
-	detection.MetadataUserID = metadataUserID.Exists() && metadataUserID.Type == gjson.String && isValidUserID(metadataUserID.String())
-	detection.NativeClient = isNativeClaudeEntrypoint(entrypoint, agentSDKVersion)
-	detection.NativePassthrough = nativePassthroughEligible(userAgent, entrypoint, agentSDKVersion, detection.XAppCLI, detection.MetadataUserID, countTokens)
+	metadataUserID := ojson.GetBytesNoCopy(payload, "metadata.user_id")
+	detection.MetadataUserID = metadataUserID.Exists() && metadataUserID.Type == ojson.String && isValidUserID(metadataUserID.String())
+	detection.NativeClient = isNativeClaudeEntrypoint(entrypoint, userAgent.agentSDKVersion, cfg)
+	detection.NativePassthrough = nativePassthroughEligible(userAgent, validUserAgent, detection.XAppCLI, detection.MetadataUserID, countTokens, cfg)
 	standardSignals := detection.XAppCLI && detection.UserAgent && detection.BetasPresent && (countTokens || detection.MetadataUserID)
 	detection.HelperProfile = detection.NativeClient && matchesMeasuredClaudeCodeHelperProfile(headers, payload, countTokens, detection, cfg)
 	detection.StrongSignals = standardSignals || detection.HelperProfile
 	detection.Confirmed = detection.StrongSignals && detection.NativeClient
+	detection.ConfirmedShape = detection.StrongSignals ||
+		(!countTokens && detection.XAppCLI && detection.UserAgent && detection.MetadataUserID &&
+			subclient != "" &&
+			measuredClaudeCodeHaiku55HelperSessionMatches(headers, payload) &&
+			measuredClaudeCodeBillingAndIdentityMatch(payload, entrypoint))
 	return detection
 }
 
 // nativePassthroughEligible accepts native Claude Code versions at or above
 // minimumNativeClaudeCodeVersion. The floor is forward-only: newer patch, minor,
 // and major versions remain eligible without a ceiling.
-func nativePassthroughEligible(userAgent, entrypoint, agentSDKVersion string, xAppCLI, metadataUserID, countTokens bool) bool {
-	if !xAppCLI || (!countTokens && !metadataUserID) || !isNativeClaudeEntrypoint(entrypoint, agentSDKVersion) {
+func nativePassthroughEligible(userAgent claudeCodeUserAgent, validUserAgent, xAppCLI, metadataUserID, countTokens bool, cfg *config.Config) bool {
+	if !validUserAgent || !xAppCLI || (!countTokens && !metadataUserID) || !isNativeClaudeEntrypoint(userAgent.entrypoint, userAgent.agentSDKVersion, cfg) {
 		return false
 	}
-	candidate, okCandidate := parseClaudeCLIVersion(userAgent)
-	return okCandidate && candidate.Compare(minimumNativeClaudeCodeVersion) >= 0
+	return userAgent.version.Compare(minimumNativeClaudeCodeVersion) >= 0
+}
+
+func isNativeClaudeXApp(value string) bool {
+	switch value {
+	case "cli", "cli-bg":
+		return true
+	default:
+		return false
+	}
 }
 
 func claudeCodeHelperBetaProfile(redactThinking bool, trailing ...string) string {
@@ -230,7 +279,6 @@ func matchesMeasuredClaudeCodeHelperProfile(
 	cfg *config.Config,
 ) bool {
 	if countTokens ||
-		detection.Entrypoint != "cli" ||
 		detection.BetasPresent ||
 		!detection.XAppCLI ||
 		!detection.UserAgent ||
@@ -238,14 +286,163 @@ func matchesMeasuredClaudeCodeHelperProfile(
 		return false
 	}
 
-	shape := measuredClaudeCodeHelperBetaProfiles[normalizedClaudeBetaHeader(headers)]
-	if shape == claudeCodeHelperShapeNone || measuredClaudeCodeHelperBodyShape(payload) != shape {
+	if detection.Entrypoint == "cli" {
+		shape := measuredClaudeCodeHelperBetaProfiles[normalizedClaudeBetaHeader(headers)]
+		if shape != claudeCodeHelperShapeNone &&
+			measuredClaudeCodeHelperBodyShape(payload) == shape &&
+			measuredClaudeCodeHelperHeadersMatch(headers, cfg, shape) &&
+			measuredClaudeCodeHelperSessionMatches(headers, payload) {
+			return true
+		}
+	}
+	return matchesMeasuredClaudeCodeHaiku55HelperProfile(headers, payload, detection, cfg)
+}
+
+func matchesMeasuredClaudeCodeHaiku55HelperProfile(
+	headers http.Header,
+	payload []byte,
+	detection ClaudeCodeRequestDetection,
+	cfg *config.Config,
+) bool {
+	if !detection.NativeClient || ojson.GetBytesNoCopy(payload, "model").String() != "claude-haiku-5-5" {
 		return false
 	}
-	if !measuredClaudeCodeHelperHeadersMatch(headers, cfg, shape) {
+	if !measuredClaudeCodeHaiku55HelperHeadersMatch(headers, cfg) {
 		return false
 	}
-	return measuredClaudeCodeHelperSessionMatches(headers, payload)
+	if !measuredClaudeCodeHaiku55HelperSessionMatches(headers, payload) {
+		return false
+	}
+	return measuredClaudeCodeHaiku55HelperBodyMatches(payload, detection.Entrypoint)
+}
+
+func measuredClaudeCodeHaiku55HelperHeadersMatch(headers http.Header, cfg *config.Config) bool {
+	profile := defaultClaudeDeviceProfile(cfg)
+	expected := map[string]string{
+		"Accept":                  "application/json",
+		"Content-Type":            "application/json",
+		"X-Stainless-Lang":        "js",
+		"X-Stainless-Runtime":     "node",
+		"X-Stainless-Retry-Count": "0",
+		"X-Stainless-Timeout":     claudeDefaultStainlessTimeout,
+		"Anthropic-Version":       claudeAnthropicVersion,
+		"Anthropic-Dangerous-Direct-Browser-Access": "true",
+	}
+	for name, want := range expected {
+		if headerValue(headers, name) != want {
+			return false
+		}
+	}
+	for _, name := range []string{
+		"X-Stainless-Package-Version",
+		"X-Stainless-Runtime-Version",
+		"X-Stainless-OS",
+		"X-Stainless-Arch",
+	} {
+		if headerValue(headers, name) == "" {
+			return false
+		}
+	}
+	if !plausibleClaudeCodeUserAgent(headerValue(headers, "User-Agent"), cfg) ||
+		!plausibleClaudePackageVersion(headerValue(headers, "X-Stainless-Package-Version"), profile.PackageVersion) ||
+		!plausibleClaudeRuntimeVersion(headerValue(headers, "X-Stainless-Runtime-Version"), profile.RuntimeVersion) {
+		return false
+	}
+	if headerValue(headers, "X-Stainless-Async") != "" {
+		return false
+	}
+	if headerValue(headers, "Accept-Encoding") != "gzip, deflate, br, zstd" {
+		return false
+	}
+	if requestID := headerValue(headers, "X-Client-Request-Id"); requestID != "" {
+		if _, errRequestID := uuid.Parse(requestID); errRequestID != nil {
+			return false
+		}
+	}
+	// Claude Code omits prompt-caching-scope when using a non-first-party base URL.
+	betaHeader := normalizedClaudeBetaHeader(headers)
+	return strings.Contains(betaHeader, "interleaved-thinking-2025-05-14") &&
+		strings.Contains(betaHeader, "thinking-token-count-2026-05-13") &&
+		strings.Contains(betaHeader, "context-management-2025-06-27")
+}
+
+func measuredClaudeCodeHaiku55HelperSessionMatches(headers http.Header, payload []byte) bool {
+	metadata := ojson.GetBytesNoCopy(payload, "metadata")
+	if !metadata.IsObject() || !claudeJSONObjectHasKeys([]byte(metadata.Raw), []string{"user_id"}) {
+		return false
+	}
+	userID := metadata.Get("user_id")
+	if userID.Type != ojson.String || !isValidUserID(userID.String()) {
+		return false
+	}
+	var identityMap map[string]json.RawMessage
+	if errUnmarshal := json.Unmarshal([]byte(userID.String()), &identityMap); errUnmarshal != nil {
+		return false
+	}
+	for key := range identityMap {
+		switch key {
+		case "device_id", "account_uuid", "session_id", "parent_session_id":
+		default:
+			return false
+		}
+	}
+	if len(identityMap) < 3 {
+		return false
+	}
+	return headerValue(headers, ClaudeCodeSessionHeader) == ojson.GetBytesNoCopy([]byte(userID.String()), "session_id").String()
+}
+
+func measuredClaudeCodeHaiku55HelperBodyMatches(payload []byte, entrypoint string) bool {
+	if ojson.GetBytesNoCopy(payload, "max_tokens").Type != ojson.Number {
+		return false
+	}
+	messages := ojson.GetBytesNoCopy(payload, "messages")
+	if !messages.IsArray() || len(messages.Array()) != 1 || messages.Get("0.role").String() != "user" {
+		return false
+	}
+	if !measuredClaudeCodeBillingAndIdentityMatch(payload, entrypoint) {
+		return false
+	}
+	tools := ojson.GetBytesNoCopy(payload, "tools")
+	if !tools.IsArray() {
+		return false
+	}
+	toolItems := tools.Array()
+	if len(toolItems) == 0 {
+		format := ojson.GetBytesNoCopy(payload, "output_config.format")
+		required := format.Get("schema.required")
+		return format.Get("type").String() == "json_schema" &&
+			format.Get("schema.type").String() == "object" &&
+			format.Get("schema.properties.title.type").String() == "string" &&
+			required.IsArray() && len(required.Array()) == 1 && required.Get("0").String() == "title" &&
+			format.Get("schema.additionalProperties").Type == ojson.False
+	}
+	if len(toolItems) == 1 {
+		return toolItems[0].Get("name").String() == "web_search" &&
+			strings.HasPrefix(toolItems[0].Get("type").String(), "web_search_")
+	}
+	return false
+}
+
+func measuredClaudeCodeBillingAndIdentityMatch(payload []byte, entrypoint string) bool {
+	system := ojson.GetBytesNoCopy(payload, "system")
+	if !system.IsArray() || len(system.Array()) < 2 {
+		return false
+	}
+	billing := system.Get("0.text").String()
+	if !strings.HasPrefix(billing, "x-anthropic-billing-header:") || !strings.Contains(billing, "cc_version=") {
+		return false
+	}
+	if entrypoint != "" && !strings.Contains(billing, "cc_entrypoint="+entrypoint) {
+		return false
+	}
+	if strings.Contains(billing, " cch=") && !measuredClaudeBillingCCH(billing) {
+		return false
+	}
+	identity := strings.TrimSpace(system.Get("1.text").String())
+	return identity == "You are Claude Code, Anthropic's official CLI for Claude." ||
+		identity == "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK." ||
+		identity == "You are a Claude agent, built on Anthropic's Claude Agent SDK."
 }
 
 // normalizedClaudeBetaHeader joins every Anthropic-Beta value in wire order.
@@ -346,12 +543,12 @@ func measuredClaudeCodeHelperHeadersMatch(headers http.Header, cfg *config.Confi
 }
 
 func measuredClaudeCodeHelperSessionMatches(headers http.Header, payload []byte) bool {
-	metadata := gjson.GetBytes(payload, "metadata")
+	metadata := ojson.GetBytesNoCopy(payload, "metadata")
 	if !metadata.IsObject() || !claudeJSONObjectHasKeys([]byte(metadata.Raw), []string{"user_id"}) {
 		return false
 	}
 	userID := metadata.Get("user_id")
-	if userID.Type != gjson.String || !isValidUserID(userID.String()) {
+	if userID.Type != ojson.String || !isValidUserID(userID.String()) {
 		return false
 	}
 	// The native metadata builder is
@@ -364,7 +561,7 @@ func measuredClaudeCodeHelperSessionMatches(headers http.Header, payload []byte)
 		!claudeJSONObjectHasKeys(identityRaw, []string{"device_id", "account_uuid", "session_id", "parent_session_id"}) {
 		return false
 	}
-	return headerValue(headers, ClaudeCodeSessionHeader) == gjson.GetBytes(identityRaw, "session_id").String()
+	return headerValue(headers, ClaudeCodeSessionHeader) == ojson.GetBytesNoCopy(identityRaw, "session_id").String()
 }
 
 func measuredClaudeCodeHelperBodyShape(payload []byte) claudeCodeHelperShape {
@@ -390,12 +587,12 @@ func measuredClaudeCodeHelperBodyShape(payload []byte) claudeCodeHelperShape {
 		return claudeCodeHelperShapeNone
 	}
 
-	maxTokens := gjson.GetBytes(payload, "max_tokens")
-	if gjson.GetBytes(payload, "model").String() != helperModel ||
-		maxTokens.Type != gjson.Number {
+	maxTokens := ojson.GetBytesNoCopy(payload, "max_tokens")
+	if ojson.GetBytesNoCopy(payload, "model").String() != helperModel ||
+		maxTokens.Type != ojson.Number {
 		return claudeCodeHelperShapeNone
 	}
-	messages := gjson.GetBytes(payload, "messages")
+	messages := ojson.GetBytesNoCopy(payload, "messages")
 	if !messages.IsArray() || len(messages.Array()) != 1 {
 		return claudeCodeHelperShapeNone
 	}
@@ -406,18 +603,18 @@ func measuredClaudeCodeHelperBodyShape(payload []byte) claudeCodeHelperShape {
 	}
 
 	if shape == claudeCodeHelperShapeMinimal {
-		if maxTokens.Raw != "1" || message.Get("content").Type != gjson.String {
+		if maxTokens.Raw != "1" || message.Get("content").Type != ojson.String {
 			return claudeCodeHelperShapeNone
 		}
 		return shape
 	}
 
 	if isTitle280 {
-		outputConfig := gjson.GetBytes(payload, "output_config")
+		outputConfig := ojson.GetBytesNoCopy(payload, "output_config")
 		format := outputConfig.Get("format")
 		schema := format.Get("schema")
 		if maxTokens.Raw != "80" ||
-			message.Get("content").Type != gjson.String ||
+			message.Get("content").Type != ojson.String ||
 			!claudeJSONObjectHasKeys([]byte(outputConfig.Raw), []string{"format"}) ||
 			!claudeJSONObjectHasKeys([]byte(format.Raw), []string{"type", "schema"}) ||
 			format.Get("type").String() != "json_schema" ||
@@ -437,24 +634,24 @@ func measuredClaudeCodeHelperBodyShape(payload []byte) claudeCodeHelperShape {
 		contentBlock.Get("type").String() != "text" {
 		return claudeCodeHelperShapeNone
 	}
-	if !measuredClaudeCodeHelperSystemMatches(gjson.GetBytes(payload, "system")) {
+	if !measuredClaudeCodeHelperSystemMatches(ojson.GetBytesNoCopy(payload, "system")) {
 		return claudeCodeHelperShapeNone
 	}
-	if tools := gjson.GetBytes(payload, "tools"); !tools.IsArray() || len(tools.Array()) != 0 {
+	if tools := ojson.GetBytesNoCopy(payload, "tools"); !tools.IsArray() || len(tools.Array()) != 0 {
 		return claudeCodeHelperShapeNone
 	}
-	outputConfig := gjson.GetBytes(payload, "output_config")
+	outputConfig := ojson.GetBytesNoCopy(payload, "output_config")
 	outputConfigKeys := []string{"format"}
 	if shape == claudeCodeHelperShapeTitle325 {
 		// 2.1.325 drops thinking and temperature, keeps the session effort in
 		// output_config, and raises max_tokens to the model's 128000.
 		outputConfigKeys = []string{"effort", "format"}
 		if maxTokens.Raw != "128000" ||
-			outputConfig.Get("effort").Type != gjson.String || outputConfig.Get("effort").String() == "" {
+			outputConfig.Get("effort").Type != ojson.String || outputConfig.Get("effort").String() == "" {
 			return claudeCodeHelperShapeNone
 		}
 	} else {
-		thinking := gjson.GetBytes(payload, "thinking")
+		thinking := ojson.GetBytesNoCopy(payload, "thinking")
 		if !claudeJSONObjectHasKeys([]byte(thinking.Raw), []string{"type"}) ||
 			thinking.Get("type").String() != "disabled" {
 			return claudeCodeHelperShapeNone
@@ -475,23 +672,23 @@ func measuredClaudeCodeHelperBodyShape(payload []byte) claudeCodeHelperShape {
 		!claudeJSONObjectHasKeys([]byte(titleProperty.Raw), []string{"type"}) ||
 		titleProperty.Get("type").String() != "string" ||
 		!required.IsArray() || len(required.Array()) != 1 || required.Get("0").String() != "title" ||
-		additionalProperties.Type != gjson.False {
+		additionalProperties.Type != ojson.False {
 		return claudeCodeHelperShapeNone
 	}
-	if gjson.GetBytes(payload, "stream").Type != gjson.True {
+	if ojson.GetBytesNoCopy(payload, "stream").Type != ojson.True {
 		return claudeCodeHelperShapeNone
 	}
 	if shape == claudeCodeHelperShapeTitle325 {
 		return shape
 	}
-	temperature := gjson.GetBytes(payload, "temperature")
+	temperature := ojson.GetBytesNoCopy(payload, "temperature")
 	if maxTokens.Raw != "32000" || temperature.Raw != "1" {
 		return claudeCodeHelperShapeNone
 	}
 	return shape
 }
 
-func measuredClaudeCodeHelperSystemMatches(system gjson.Result) bool {
+func measuredClaudeCodeHelperSystemMatches(system ojson.Result) bool {
 	if !system.IsArray() || len(system.Array()) != 3 {
 		return false
 	}
@@ -558,26 +755,17 @@ func claudeJSONObjectHasKeys(raw []byte, want []string) bool {
 	return errClosing == nil && closing == json.Delim('}') && keyIndex == len(want)
 }
 
-// isNativeClaudeEntrypoint reports whether a Claude Code User-Agent comes from
-// the Claude Code binary. A versioned agent-sdk suffix is only added when the
-// Agent SDK spawns the binary, so any host-chosen entrypoint qualifies with it.
-// Without the suffix (interactive CLI, VS Code) the entrypoint must be listed.
-func isNativeClaudeEntrypoint(entrypoint, agentSDKVersion string) bool {
-	if nativeClaudeEntrypoints[entrypoint] {
-		return true
-	}
-	return entrypoint != "" && claudePackageVersionPattern.MatchString(agentSDKVersion)
+// IsClaudeCodeUserAgent reports whether userAgent identifies a Claude Code CLI client.
+func IsClaudeCodeUserAgent(userAgent string) bool {
+	return claudeCodeUserAgentPattern.MatchString(strings.TrimSpace(userAgent))
 }
 
 func plausibleClaudeCodeUserAgent(userAgent string, cfg *config.Config) bool {
-	userAgent = strings.TrimSpace(userAgent)
-	if !claudeCodeUserAgentPattern.MatchString(userAgent) || !claudeCodeNativeUserAgentPattern.MatchString(userAgent) {
-		return false
-	}
-	candidate, okCandidate := parseClaudeCLIVersion(userAgent)
-	if !okCandidate {
-		return false
-	}
+	parsed, ok := parseClaudeCodeUserAgent(userAgent)
+	return ok && plausibleClaudeCodeVersion(parsed.version, cfg)
+}
+
+func plausibleClaudeCodeVersion(candidate claudeCLIVersion, cfg *config.Config) bool {
 	// Patch releases at or above the native floor within its release line stay
 	// plausible, independent of the newer version the cloak impersonates. An
 	// operator-configured baseline in a later release line is accepted as well.
@@ -589,15 +777,8 @@ func plausibleClaudeCodeUserAgent(userAgent string, cfg *config.Config) bool {
 }
 
 func parseClaudeCodeUserAgentDetails(userAgent string) (entrypoint, agentSDKVersion string) {
-	matches := claudeCodeUserAgentDetailsPattern.FindStringSubmatch(strings.TrimSpace(userAgent))
-	if len(matches) < 2 {
-		return "", ""
-	}
-	entrypoint = strings.ToLower(strings.TrimSpace(matches[1]))
-	if len(matches) >= 3 {
-		agentSDKVersion = strings.TrimSpace(matches[2])
-	}
-	return entrypoint, agentSDKVersion
+	parsed, _ := parseClaudeCodeUserAgent(userAgent)
+	return parsed.entrypoint, parsed.agentSDKVersion
 }
 
 func headerValue(headers http.Header, name string) string {

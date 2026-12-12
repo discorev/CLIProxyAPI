@@ -19,6 +19,16 @@ func defineModels(auth *coreauth.Auth, raw string) {
 	coreauth.SetOAuthModelAliasesAttribute(auth, coreauth.ModelDefinitionAliases(definitions))
 }
 
+// registerDefinedModels syncs the manager with the auth's edited attributes
+// first; model registration only publishes for the manager's current auth.
+func registerDefinedModels(t *testing.T, service *Service, auth *coreauth.Auth) {
+	t.Helper()
+	if _, err := service.coreManager.Update(context.Background(), auth); err != nil {
+		t.Fatal(err)
+	}
+	service.registerModelsForAuth(context.Background(), auth)
+}
+
 func TestOverlayModelDefinitionPartialFullAndNull(t *testing.T) {
 	webSearch := true
 	base := &ModelInfo{
@@ -139,7 +149,7 @@ func TestModelDefinitionPrecedence(t *testing.T) {
 	}}
 	defineModels(auth, `[{"id":"`+catalogModel.ID+`","display_name":"Auth C"},{"id":"`+discoveredID+`","context_length":333}]`)
 
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	curated := findModel(registered, catalogModel.ID)
 	if curated == nil || curated.DisplayName != "Auth C" || curated.MaxCompletionTokens != 111 || curated.ContextLength != catalogModel.ContextLength {
@@ -157,14 +167,14 @@ func TestDefinedModelsBypassRestrictedAndExcludedWins(t *testing.T) {
 	service := discoveryTestService(t, auth)
 	restrictedID := registry.GetClaudeModels()[0].ID
 	service.restrictedAccess.restrictedIDs = func(string) map[string]struct{} { return map[string]struct{}{restrictedID: {}} }
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	if containsModelID(GlobalModelRegistry().GetModelsForClient(auth.ID), restrictedID) {
 		t.Fatalf("restricted model %s registered without a grant", restrictedID)
 	}
 
 	auth.Attributes["excluded_models"] = "claude-secret-*"
 	defineModels(auth, `[{"id":"`+restrictedID+`"},{"id":"claude-secret-1"},{"id":"mine","upstream_id":"claude-secret-2"},{"id":"claude-kept-1"}]`)
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	if !containsModelID(registered, restrictedID) || !containsModelID(registered, "claude-kept-1") {
 		t.Fatalf("defined models not registered: %v", modelIDs(registered))
@@ -185,7 +195,7 @@ func TestOAuthSettingsDefineNewModels(t *testing.T) {
 		{Name: "gpt-legacy-unknown", MaxContextLength: 1},               // Legacy entries only override.
 		{Name: "gpt-aliased-unknown", Alias: "x", DisplayName: "Alias"}, // Aliased entries only override.
 	}}
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	secret := findModel(registered, "gpt-settings-secret")
 	template := codexTemplateModel(codexCatalogModelsForPlan("pro"))
@@ -234,7 +244,7 @@ func TestAuthFileUpstreamIDAndCodexClientContextWindow(t *testing.T) {
 		t.Skip("gpt-6-sol not in the Codex pro catalog")
 	}
 	defineModels(auth, `[{"id":"my-sol","upstream_id":"gpt-6-sol","display_name":"Mine"},{"id":"gpt-6-sol","context_length":123456}]`)
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	sol := findModel(registered, "gpt-6-sol")
 	mine := findModel(registered, "my-sol")
@@ -266,7 +276,7 @@ func TestRestrictedModelsOptInOnlyThroughAuthFileIDs(t *testing.T) {
 	service.cfg.OAuthSettings = map[string][]config.OAuthModelSetting{"claude": {{Name: restricted.ID, DisplayName: "Settings R"}}}
 	defineModels(auth, `[{"id":"mine","upstream_id":"`+restricted.ID+`"}]`)
 
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	if containsModelID(registered, restricted.ID) {
 		t.Fatalf("settings entry or upstream_id listed restricted %s without a grant: %v", restricted.ID, modelIDs(registered))
@@ -284,7 +294,7 @@ func TestRestrictedModelsOptInOnlyThroughAuthFileIDs(t *testing.T) {
 		identity: restrictedModelIdentity(auth),
 		listed:   map[string]struct{}{restricted.ID: {}},
 	}}
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered = GlobalModelRegistry().GetModelsForClient(auth.ID)
 	if granted := findModel(registered, restricted.ID); granted == nil || granted.DisplayName != "Settings R" {
 		t.Fatalf("granted restricted model missing or settings not applied: %+v", granted)
@@ -309,7 +319,7 @@ func TestSettingsCannotDefineRestrictedModelOrRoute(t *testing.T) {
 	// A channel alias makes settings-route run the restricted model.
 	service.cfg.OAuthModelAlias = map[string][]config.OAuthModelAlias{"claude": {{Name: restricted.ID + "(high)", Alias: "settings-route"}}}
 
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	for _, model := range GlobalModelRegistry().GetModelsForClient(auth.ID) {
 		if strings.EqualFold(strings.TrimSpace(model.ID), restricted.ID) || model.ID == "settings-route" {
 			t.Fatalf("settings entry defined restricted %s (or a route to it) without a grant: %s", restricted.ID, model.ID)
@@ -329,7 +339,7 @@ func TestUpstreamIDRouteDoesNotCountAsGrant(t *testing.T) {
 	service := discoveryTestService(t, auth)
 	service.restrictedAccess.restrictedIDs = func(string) map[string]struct{} { return map[string]struct{}{restrictedID.ID: {}} }
 	reg := GlobalModelRegistry()
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	entry := &restrictedModelAccessEntry{identity: restrictedModelIdentity(auth), fetching: true}
 	service.restrictedAccess.entries = map[string]*restrictedModelAccessEntry{auth.ID: entry}
 	fetch := func(models ...coreauth.UpstreamModel) {
@@ -359,7 +369,7 @@ func TestDefinitionAliasRespectsExcludedModels(t *testing.T) {
 	upstream := registry.GetClaudeModels()[0].ID
 	auth.Attributes["excluded_models"] = "local-secret"
 	defineModels(auth, `[{"id":"local-secret","upstream_id":"`+upstream+`"}]`)
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	if containsModelID(registered, "local-secret") || !containsModelID(registered, upstream) {
 		t.Fatalf("excluded alias registered or upstream model lost: %v", modelIDs(registered))
@@ -383,7 +393,7 @@ func TestUpstreamIDOnExistingIDIndependentOfCatalogOrder(t *testing.T) {
 		t.Skip("Codex pro catalog does not list gpt-5.5 before gpt-6-astra")
 	}
 	defineModels(auth, `[{"id":"gpt-5.5","upstream_id":"gpt-6-astra"}]`)
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	astra := catalog[target]
 	route := findModel(registered, "gpt-5.5")
@@ -410,7 +420,7 @@ func TestRedefinedListedIDWithExcludedUpstreamIsDropped(t *testing.T) {
 	}
 	auth.Attributes["excluded_models"] = "gpt-6-astra"
 	defineModels(auth, `[{"id":"gpt-5.5","upstream_id":"gpt-6-astra"}]`)
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	// Its alias sends gpt-5.5 to the excluded gpt-6-astra, so it must not be listed.
 	if containsModelID(registered, "gpt-5.5") || containsModelID(registered, "gpt-6-astra") {
@@ -432,7 +442,7 @@ func TestDefinedRouteFollowsAuthAliasTable(t *testing.T) {
 	// for local run aliased, so the listing must describe aliased too.
 	coreauth.SetOAuthModelAliasesAttribute(auth, append([]config.OAuthModelAlias{{Name: aliased.ID, Alias: "local", Fork: true}},
 		coreauth.ModelDefinitionAliases(definitions)...))
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	local := findModel(GlobalModelRegistry().GetModelsForClient(auth.ID), "local")
 	if local == nil || local.MetadataModelID != aliased.ID {
 		t.Fatalf("local listed as %+v, want a route to %s", local, aliased.ID)
@@ -451,7 +461,7 @@ func TestDefinedIDWithExcludedChannelAliasTargetIsDropped(t *testing.T) {
 	auth.Attributes["excluded_models"] = upstream
 	// Without a per-auth alias, requests for these IDs run the channel alias target.
 	defineModels(auth, `[{"id":"local"},{"id":"local-high"}]`)
-	service.registerModelsForAuth(context.Background(), auth)
+	registerDefinedModels(t, service, auth)
 	registered := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	for _, id := range []string{"local", "local-high", "local-settings", upstream} {
 		if containsModelID(registered, id) {

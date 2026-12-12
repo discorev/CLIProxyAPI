@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/gorilla/websocket"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
@@ -18,7 +19,6 @@ import (
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 	log "github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
-	"github.com/tidwall/gjson"
 )
 
 const codexAccessProgramTestPayload = `{"model":"gpt-6-sol-daybreak-blue","access_programs":{"cyber":"standard"},"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`
@@ -85,10 +85,10 @@ func TestCodexExecutorSendsVariantAccessProgramBeforePayloadRules(t *testing.T) 
 
 			mu.Lock()
 			defer mu.Unlock()
-			if got := gjson.GetBytes(upstreamBody, "model").String(); got != "gpt-6-sol" {
+			if got := ojson.GetBytes(upstreamBody, "model").String(); got != "gpt-6-sol" {
 				t.Fatalf("upstream model = %q, want the base model", got)
 			}
-			if got := gjson.GetBytes(upstreamBody, "access_programs.cyber").String(); got != tt.want {
+			if got := ojson.GetBytes(upstreamBody, "access_programs.cyber").String(); got != tt.want {
 				t.Fatalf("upstream access_programs.cyber = %q, want %q", got, tt.want)
 			}
 		})
@@ -149,7 +149,7 @@ func TestCodexWebsocketsSendVariantAccessProgram(t *testing.T) {
 				return
 			}
 			mu.Lock()
-			frames = append(frames, gjson.GetBytes(payload, "model").String()+" "+gjson.GetBytes(payload, "access_programs.cyber").String())
+			frames = append(frames, ojson.GetBytes(payload, "model").String()+" "+ojson.GetBytes(payload, "access_programs.cyber").String())
 			mu.Unlock()
 			completed := []byte(`{"type":"response.completed","response":{"id":"resp-1","object":"response","status":"completed","model":"gpt-6-sol","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`)
 			if errWrite := conn.WriteMessage(websocket.TextMessage, completed); errWrite != nil {
@@ -213,7 +213,7 @@ func runCodexAccessProgramDuplex(t *testing.T, authID, model, initial, followUp 
 				return
 			}
 			mu.Lock()
-			frames = append(frames, gjson.GetBytes(payload, "model").String()+" "+gjson.GetBytes(payload, "access_programs.cyber").String())
+			frames = append(frames, ojson.GetBytes(payload, "model").String()+" "+ojson.GetBytes(payload, "access_programs.cyber").String())
 			mu.Unlock()
 			id := fmt.Sprintf("resp-%d", turn)
 			_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.created","response":{"id":"`+id+`","output":[]}}`))
@@ -245,7 +245,7 @@ func runCodexAccessProgramDuplex(t *testing.T, authID, model, initial, followUp 
 			streamErr = chunk.Err
 			break
 		}
-		switch gjson.GetBytes(chunk.Payload, "type").String() + " " + gjson.GetBytes(chunk.Payload, "response.id").String() {
+		switch ojson.GetBytes(chunk.Payload, "type").String() + " " + ojson.GetBytes(chunk.Payload, "response.id").String() {
 		case "response.completed resp-1":
 			input <- cliproxyexecutor.WebsocketInput{Payload: []byte(followUp)}
 		case "response.completed resp-2":
@@ -354,10 +354,10 @@ func TestCodexExecutorCompactSendsVariantAccessProgram(t *testing.T) {
 			if path != "/responses/compact" {
 				t.Fatalf("upstream path = %q, want /responses/compact", path)
 			}
-			if got := gjson.GetBytes(upstreamBody, "model").String(); got != "gpt-6-sol" {
+			if got := ojson.GetBytes(upstreamBody, "model").String(); got != "gpt-6-sol" {
 				t.Fatalf("upstream model = %q, want the base model", got)
 			}
-			if got := gjson.GetBytes(upstreamBody, "access_programs.cyber").String(); got != "daybreak_blue" {
+			if got := ojson.GetBytes(upstreamBody, "access_programs.cyber").String(); got != "daybreak_blue" {
 				t.Fatalf("upstream access_programs.cyber = %q, want daybreak_blue", got)
 			}
 		})

@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/gorilla/websocket"
 	log "github.com/sirupsen/logrus"
-	"github.com/tidwall/gjson"
 )
 
 // Defaults for the pool of upstream Codex Responses websockets that serve
@@ -830,7 +830,7 @@ func (c *codexWSConn) drainIdleEvents() bool {
 			if event.err != nil {
 				return false
 			}
-			eventType := gjson.GetBytes(event.payload, "type").String()
+			eventType := ojson.GetBytes(event.payload, "type").String()
 			if eventType == "error" || strings.HasPrefix(eventType, "response.") {
 				return false
 			}

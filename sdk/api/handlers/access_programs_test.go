@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
-	"github.com/tidwall/gjson"
 )
 
 func TestResolveAccessProgramModel(t *testing.T) {
@@ -45,7 +45,7 @@ func TestResolveAccessProgramModel(t *testing.T) {
 	if errMsg == nil || errMsg.StatusCode != http.StatusBadRequest {
 		t.Fatalf("missing variant error = %+v, want 400", errMsg)
 	}
-	if code := gjson.Get(errMsg.Error.Error(), "error.code").String(); code != "model_not_found" {
+	if code := ojson.Get(errMsg.Error.Error(), "error.code").String(); code != "model_not_found" {
 		t.Fatalf("missing variant error code = %q, body %s", code, errMsg.Error.Error())
 	}
 }
@@ -60,12 +60,12 @@ func TestExecuteRejectsAccessProgramWithoutVariant(t *testing.T) {
 	body := []byte(`{"model":"gpt-access-standard-test","access_programs":{"cyber":"daybreak_blue"},"input":"hi"}`)
 
 	_, _, errMsg := handler.ExecuteWithAuthManager(context.Background(), "openai-response", "gpt-access-standard-test", body, "")
-	if errMsg == nil || gjson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
+	if errMsg == nil || ojson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
 		t.Fatalf("Execute error = %+v, want model_not_found", errMsg)
 	}
 	_, _, errChan := handler.ExecuteStreamWithAuthManager(context.Background(), "openai-response", "gpt-access-standard-test", body, "")
 	streamErr := <-errChan
-	if streamErr == nil || gjson.Get(streamErr.Error.Error(), "error.code").String() != "model_not_found" {
+	if streamErr == nil || ojson.Get(streamErr.Error.Error(), "error.code").String() != "model_not_found" {
 		t.Fatalf("stream error = %+v, want model_not_found", streamErr)
 	}
 }
@@ -84,7 +84,7 @@ func TestResolveAccessProgramModelIgnoresOrdinaryVariantIDs(t *testing.T) {
 	handler := NewBaseAPIHandlers(&sdkconfig.SDKConfig{}, coreauth.NewManager(nil, nil, nil))
 	body := []byte(`{"access_programs":{"cyber":"daybreak_blue"}}`)
 
-	if got, errMsg := handler.resolveAccessProgramModel("gpt-access-alias-test", body); errMsg == nil || gjson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
+	if got, errMsg := handler.resolveAccessProgramModel("gpt-access-alias-test", body); errMsg == nil || ojson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
 		t.Fatalf("alias only = %q, %+v; want model_not_found", got, errMsg)
 	}
 
@@ -93,7 +93,7 @@ func TestResolveAccessProgramModelIgnoresOrdinaryVariantIDs(t *testing.T) {
 		{ID: "gpt-access-alias-test-daybreak-blue", MetadataModelID: "gpt-access-alias-test", AccessProgram: "daybreak_blue"},
 	})
 	t.Cleanup(func() { reg.UnregisterClient("test-access-program-alias-genuine") })
-	if got, errMsg := handler.resolveAccessProgramModel("gpt-access-alias-test", body); errMsg == nil || gjson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
+	if got, errMsg := handler.resolveAccessProgramModel("gpt-access-alias-test", body); errMsg == nil || ojson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
 		t.Fatalf("alias colliding with a variant = %q, %+v; want model_not_found", got, errMsg)
 	}
 
@@ -145,12 +145,12 @@ func TestExecuteRejectsAccessProgramWithoutVariantOnCodexProviderRoute(t *testin
 	body := []byte(`{"model":"client-model","access_programs":{"cyber":"daybreak_blue"},"input":"hi"}`)
 
 	_, _, errMsg := handler.ExecuteWithAuthManager(context.Background(), "openai-response", "client-model", body, "")
-	if errMsg == nil || gjson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
+	if errMsg == nil || ojson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
 		t.Fatalf("Execute error = %+v, want model_not_found", errMsg)
 	}
 	_, _, errChan := handler.ExecuteStreamWithAuthManager(context.Background(), "openai-response", "client-model", body, "")
 	streamErr := <-errChan
-	if streamErr == nil || gjson.Get(streamErr.Error.Error(), "error.code").String() != "model_not_found" {
+	if streamErr == nil || ojson.Get(streamErr.Error.Error(), "error.code").String() != "model_not_found" {
 		t.Fatalf("stream error = %+v, want model_not_found", streamErr)
 	}
 }
@@ -181,7 +181,7 @@ func TestResolveAccessProgramModelRejectsVariantSharedWithOrdinaryModel(t *testi
 		}
 		for _, body := range []string{`{"input":"hi"}`, `{"access_programs":{"cyber":"daybreak_blue"}}`, `{"access_programs":{"cyber":"standard"}}`} {
 			got, errMsg := handler.resolveAccessProgramModel("gpt-access-shared-test-daybreak-blue", []byte(body))
-			if errMsg == nil || gjson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
+			if errMsg == nil || ojson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
 				t.Fatalf("%v registered, body %s: got %q, %+v; want model_not_found", order, body, got, errMsg)
 			}
 		}
@@ -230,7 +230,7 @@ func TestExecuteCompactRejectsAccessProgramWithoutVariant(t *testing.T) {
 	body := []byte(`{"model":"gpt-access-compact-test","access_programs":{"cyber":"daybreak_blue"},"input":"hi"}`)
 
 	_, _, errMsg := handler.ExecuteWithAuthManager(context.Background(), "openai-response", "gpt-access-compact-test", body, "responses/compact")
-	if errMsg == nil || gjson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
+	if errMsg == nil || ojson.Get(errMsg.Error.Error(), "error.code").String() != "model_not_found" {
 		t.Fatalf("compact error = %+v, want model_not_found", errMsg)
 	}
 }

@@ -11,14 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/google/uuid"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // claude325Capture is one sanitized Claude Code 2.1.325 main turn from
@@ -130,7 +129,7 @@ func TestClaudeExecutor_Forwards2_1_325GatewayHintsUnchanged(t *testing.T) {
 				ctx := context.WithValue(context.Background(), "cliproxy.roundtripper", http.RoundTripper(transport))
 				executor := NewClaudeExecutor(&config.Config{ClaudeNativePassthrough: passthrough})
 				auth := &cliproxyauth.Auth{Attributes: map[string]string{"api_key": "local-test-key", "auth_kind": cliproxyauth.AuthKindAPIKey}}
-				model := gjson.GetBytes(capture.Body, "model").String()
+				model := ojson.GetBytes(capture.Body, "model").String()
 				result, errStream := executor.ExecuteStream(ctx, auth, cliproxyexecutor.Request{Model: model, Payload: capture.Body}, cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatClaude, OriginalRequest: capture.Body, Headers: headers})
 				if errStream != nil {
 					t.Fatal(errStream)
@@ -200,9 +199,9 @@ func TestClaudeExecutor_Cloaked2_1_325MultiTurnBillingAndGatewayHints(t *testing
 		// A third-party client sends only its own transcript: the user and
 		// assistant turns, without Claude Code's system prompt or role=system turns.
 		payload := []byte(`{"model":"claude-opus-5-5","max_tokens":1024,"messages":[]}`)
-		gjson.GetBytes(capture.Body, "messages").ForEach(func(_, message gjson.Result) bool {
+		ojson.GetBytes(capture.Body, "messages").ForEach(func(_, message ojson.Result) bool {
 			if role := message.Get("role").String(); role == "user" || role == "assistant" {
-				payload, _ = sjson.SetRawBytes(payload, "messages.-1", []byte(message.Raw))
+				payload, _ = ojson.SetRawBytes(payload, "messages.-1", []byte(message.Raw))
 			}
 			return true
 		})
@@ -216,8 +215,8 @@ func TestClaudeExecutor_Cloaked2_1_325MultiTurnBillingAndGatewayHints(t *testing
 
 	var got []claude325BillingFields
 	for i, capture := range captures.MultiTurn {
-		fields := parseClaude325Billing(t, gjson.GetBytes(sentBodies[i], "system.0.text").String())
-		captured := parseClaude325Billing(t, gjson.GetBytes(capture.Body, "system.0.text").String())
+		fields := parseClaude325Billing(t, ojson.GetBytes(sentBodies[i], "system.0.text").String())
+		captured := parseClaude325Billing(t, ojson.GetBytes(capture.Body, "system.0.text").String())
 		if fields.promptIndex != captured.promptIndex || fields.turnIndex != captured.turnIndex {
 			t.Errorf("%s: cc_prompt_index/cc_turn_index = %s/%s, want captured %s/%s", capture.Name, fields.promptIndex, fields.turnIndex, captured.promptIndex, captured.turnIndex)
 		}

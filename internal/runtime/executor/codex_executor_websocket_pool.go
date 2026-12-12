@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
-	"github.com/tidwall/gjson"
 )
 
 // codexHTTPWebsocketPoolSettings maps the config onto pool settings.
@@ -172,7 +172,7 @@ func codexHTTPWebsocketConversationKey(ctx context.Context, upstreamBody []byte,
 		}
 		return value
 	}
-	conversation := usable(gjson.GetBytes(upstreamBody, "prompt_cache_key").String())
+	conversation := usable(ojson.GetBytes(upstreamBody, "prompt_cache_key").String())
 	if conversation == "" {
 		conversation = usable(codexSessionHeaderValue(headers))
 	}

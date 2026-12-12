@@ -253,6 +253,7 @@ func (m *Manager) optimisticCodexResetLocked(id string, finished, anchor time.Ti
 	}
 	next := cloneUsageEntry(entry)
 	next.resetConfirmedAt = finished
+	next.resetConfirmedSeq = m.executionSeq.Load()
 	next.resetWindowAnchor = anchor
 	for i, window := range next.Windows {
 		if window.Scope != "" || window.Length <= 0 || (!window.ResetsAt.IsZero() && !isPreResetWindow(window, anchor)) {

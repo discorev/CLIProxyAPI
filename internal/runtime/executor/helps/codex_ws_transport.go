@@ -13,12 +13,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/gorilla/websocket"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
 	log "github.com/sirupsen/logrus"
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 const (
@@ -305,7 +304,7 @@ func (t *codexWSRoundTripper) peek(ctx context.Context, conn *codexWSConn, incre
 			continue
 		}
 		events = append(events, payload)
-		eventType := gjson.GetBytes(payload, "type").String()
+		eventType := ojson.GetBytes(payload, "type").String()
 		switch eventType {
 		case "codex.rate_limits", "codex.response.metadata", "response.metadata":
 			// Connection telemetry sent ahead of the response; a rejection can
@@ -349,7 +348,7 @@ func codexWSModeLabel(incremental bool) string {
 
 func codexWSErrorCode(payload []byte) string {
 	for _, path := range []string{"error.code", "response.error.code", "body.error.code", "error.type", "code"} {
-		if value := strings.TrimSpace(gjson.GetBytes(payload, path).String()); value != "" {
+		if value := strings.TrimSpace(ojson.GetBytes(payload, path).String()); value != "" {
 			if value == codexWSErrorPreviousResponseNotFound || value == codexWSErrorConnectionLimitReached {
 				return value
 			}
@@ -359,9 +358,9 @@ func codexWSErrorCode(payload []byte) string {
 }
 
 func codexWSErrorStatus(payload []byte) int {
-	status := int(gjson.GetBytes(payload, "status").Int())
+	status := int(ojson.GetBytes(payload, "status").Int())
 	if status == 0 {
-		status = int(gjson.GetBytes(payload, "status_code").Int())
+		status = int(ojson.GetBytes(payload, "status_code").Int())
 	}
 	return status
 }
@@ -370,7 +369,7 @@ func codexWSErrorStatus(payload []byte) int {
 // message. Per-turn routing headers that a websocket cannot resend on an open
 // connection travel in client_metadata, as the Codex CLI does on its websocket.
 func buildCodexWSMessage(body []byte, headers http.Header) ([]byte, error) {
-	out, err := sjson.SetBytes(body, "type", "response.create")
+	out, err := ojson.SetBytes(body, "type", "response.create")
 	if err != nil {
 		return nil, err
 	}
@@ -380,10 +379,10 @@ func buildCodexWSMessage(body []byte, headers http.Header) ([]byte, error) {
 			continue
 		}
 		path := "client_metadata." + name
-		if gjson.GetBytes(out, path).Exists() {
+		if ojson.GetBytes(out, path).Exists() {
 			continue
 		}
-		if updated, errSet := sjson.SetBytes(out, path, value); errSet == nil {
+		if updated, errSet := ojson.SetBytes(out, path, value); errSet == nil {
 			out = updated
 		}
 	}
@@ -422,7 +421,7 @@ func codexWSResponseHeaders(handshake http.Header, fresh bool, events [][]byte) 
 		headers[key] = append([]string(nil), values...)
 	}
 	for _, payload := range events {
-		switch gjson.GetBytes(payload, "type").String() {
+		switch ojson.GetBytes(payload, "type").String() {
 		case "codex.rate_limits":
 			mergeCodexWSHeaders(headers, ParseCodexQuotaEventHeaders(payload))
 		case "codex.response.metadata", "response.metadata", "error":
@@ -440,22 +439,22 @@ func mergeCodexWSHeaders(dst, src http.Header) {
 }
 
 func codexWSEventHeaders(payload []byte) http.Header {
-	node := gjson.GetBytes(payload, "headers")
+	node := ojson.GetBytes(payload, "headers")
 	if !node.IsObject() {
 		return nil
 	}
 	headers := make(http.Header)
-	node.ForEach(func(key, value gjson.Result) bool {
+	node.ForEach(func(key, value ojson.Result) bool {
 		name := strings.TrimSpace(key.String())
 		if name == "" || codexWSHopByHopHeader(name) {
 			return true
 		}
 		switch value.Type {
-		case gjson.String:
+		case ojson.String:
 			if v := strings.TrimSpace(value.String()); v != "" && !strings.ContainsAny(v, "\r\n") {
 				headers.Set(name, v)
 			}
-		case gjson.Number, gjson.True, gjson.False:
+		case ojson.Number, ojson.True, ojson.False:
 			headers.Set(name, strings.TrimSpace(value.Raw))
 		}
 		return true
@@ -470,15 +469,15 @@ func codexWSErrorResponse(req *http.Request, handshake http.Header, fresh bool, 
 	headers := codexWSResponseHeaders(handshake, fresh, events)
 	headers.Set("Content-Type", "application/json")
 	body := []byte(`{}`)
-	if node := gjson.GetBytes(payload, "error"); node.Exists() {
-		body, _ = sjson.SetRawBytes(body, "error", []byte(node.Raw))
-	} else if node = gjson.GetBytes(payload, "body.error"); node.Exists() {
-		body, _ = sjson.SetRawBytes(body, "error", []byte(node.Raw))
+	if node := ojson.GetBytes(payload, "error"); node.Exists() {
+		body, _ = ojson.SetRawBytes(body, "error", []byte(node.Raw))
+	} else if node = ojson.GetBytes(payload, "body.error"); node.Exists() {
+		body, _ = ojson.SetRawBytes(body, "error", []byte(node.Raw))
 	} else {
-		body, _ = sjson.SetBytes(body, "error.type", "server_error")
-		body, _ = sjson.SetBytes(body, "error.message", http.StatusText(status))
+		body, _ = ojson.SetBytes(body, "error.type", "server_error")
+		body, _ = ojson.SetBytes(body, "error.message", http.StatusText(status))
 	}
-	body, _ = sjson.SetBytes(body, "status", status)
+	body, _ = ojson.SetBytes(body, "status", status)
 	return &http.Response{
 		Status:        fmt.Sprintf("%d %s", status, http.StatusText(status)),
 		StatusCode:    status,
@@ -578,9 +577,9 @@ func (b *codexWSBody) Read(p []byte) (int, error) {
 
 // process records what the pool needs from one frame and renders it as SSE.
 func (b *codexWSBody) process(payload []byte) []byte {
-	eventType := gjson.GetBytes(payload, "type").String()
+	eventType := ojson.GetBytes(payload, "type").String()
 	if eventType == "response.done" {
-		if updated, errSet := sjson.SetBytes(payload, "type", "response.completed"); errSet == nil {
+		if updated, errSet := ojson.SetBytes(payload, "type", "response.completed"); errSet == nil {
 			payload = updated
 			eventType = "response.completed"
 		}
@@ -589,20 +588,20 @@ func (b *codexWSBody) process(payload []byte) []byte {
 	case "codex.rate_limits":
 		logging.MergeResponseHeaders(b.ctx, ParseCodexQuotaEventHeaders(payload))
 	case "response.created":
-		if id := gjson.GetBytes(payload, "response.id").String(); id != "" {
+		if id := ojson.GetBytes(payload, "response.id").String(); id != "" {
 			b.responseID = id
 		}
 	case "response.output_item.done":
-		item := gjson.GetBytes(payload, "item")
+		item := ojson.GetBytes(payload, "item")
 		if item.IsObject() {
-			if index := gjson.GetBytes(payload, "output_index"); index.Exists() {
+			if index := ojson.GetBytes(payload, "output_index"); index.Exists() {
 				b.outputs[index.Int()] = []byte(item.Raw)
 			} else {
 				b.outputOrder = append(b.outputOrder, []byte(item.Raw))
 			}
 		}
 	case "response.completed":
-		if id := gjson.GetBytes(payload, "response.id").String(); id != "" {
+		if id := ojson.GetBytes(payload, "response.id").String(); id != "" {
 			b.responseID = id
 		}
 		b.finished = true
@@ -648,23 +647,23 @@ func normalizeCodexWSErrorFrame(payload []byte) []byte {
 		return payload
 	}
 	out := payload
-	errorNode := gjson.GetBytes(payload, "body.error")
+	errorNode := ojson.GetBytes(payload, "body.error")
 	if !errorNode.Exists() {
-		errorNode = gjson.GetBytes(payload, "error")
+		errorNode = ojson.GetBytes(payload, "error")
 	}
 	var errorObject []byte
 	switch {
 	case errorNode.IsObject():
 		errorObject = []byte(errorNode.Raw)
 	case errorNode.Exists() && strings.TrimSpace(errorNode.String()) != "":
-		errorObject, _ = sjson.SetBytes([]byte(`{}`), "message", strings.TrimSpace(errorNode.String()))
+		errorObject, _ = ojson.SetBytes([]byte(`{}`), "message", strings.TrimSpace(errorNode.String()))
 	default:
 		errorObject = []byte(`{}`)
-		errorObject, _ = sjson.SetBytes(errorObject, "type", "server_error")
-		errorObject, _ = sjson.SetBytes(errorObject, "message", http.StatusText(status))
+		errorObject, _ = ojson.SetBytes(errorObject, "type", "server_error")
+		errorObject, _ = ojson.SetBytes(errorObject, "message", http.StatusText(status))
 	}
-	errorObject, _ = sjson.SetBytes(errorObject, "status_code", status)
-	if updated, errSet := sjson.SetRawBytes(out, "error", errorObject); errSet == nil {
+	errorObject, _ = ojson.SetBytes(errorObject, "status_code", status)
+	if updated, errSet := ojson.SetRawBytes(out, "error", errorObject); errSet == nil {
 		out = updated
 	}
 	return out
@@ -689,7 +688,7 @@ func (b *codexWSBody) outputItems(completed []byte) [][]byte {
 		return b.outputOrder
 	}
 	var items [][]byte
-	gjson.GetBytes(completed, "response.output").ForEach(func(_, item gjson.Result) bool {
+	ojson.GetBytes(completed, "response.output").ForEach(func(_, item ojson.Result) bool {
 		items = append(items, []byte(item.Raw))
 		return true
 	})

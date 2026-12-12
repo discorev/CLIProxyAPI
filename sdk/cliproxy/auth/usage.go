@@ -76,8 +76,11 @@ func UsageFetchable(auth *Auth) bool {
 
 type usageEntry struct {
 	CredentialUsage
-	windowVersions    map[string]uint64
-	resetConfirmedAt  time.Time
+	windowVersions   map[string]uint64
+	resetConfirmedAt time.Time
+	// resetConfirmedSeq is the last execution sequence allocated before the
+	// reset was confirmed; results with a sequence at or below it started earlier.
+	resetConfirmedSeq uint64
 	resetWindowAnchor time.Time
 	headerVersion     uint64
 	// completeHeaderVersion is the headerVersion of the latest complete Codex

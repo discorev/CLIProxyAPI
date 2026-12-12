@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/gorilla/websocket"
-	"github.com/tidwall/gjson"
 )
 
 const codexWSTestBaseBody = `{"model":"gpt-5.4","instructions":"be brief","tools":[{"type":"function","name":"shell"}],"reasoning":{"effort":"medium"},"store":false,"stream":true,"prompt_cache_key":"conv","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"q1"}]}]}`
@@ -111,13 +111,13 @@ func TestBuildCodexWSIncrementalBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildCodexWSIncrementalBody() error = %v", err)
 	}
-	if got := gjson.GetBytes(body, "previous_response_id").String(); got != "resp_1" {
+	if got := ojson.GetBytes(body, "previous_response_id").String(); got != "resp_1" {
 		t.Fatalf("previous_response_id = %q", got)
 	}
-	if input := gjson.GetBytes(body, "input").Array(); len(input) != 1 || input[0].Get("content.0.text").String() != "q2" {
-		t.Fatalf("input = %s", gjson.GetBytes(body, "input").Raw)
+	if input := ojson.GetBytes(body, "input").Array(); len(input) != 1 || input[0].Get("content.0.text").String() != "q2" {
+		t.Fatalf("input = %s", ojson.GetBytes(body, "input").Raw)
 	}
-	if gjson.GetBytes(body, "instructions").String() != "be brief" || gjson.GetBytes(body, "prompt_cache_key").String() != "conv" {
+	if ojson.GetBytes(body, "instructions").String() != "be brief" || ojson.GetBytes(body, "prompt_cache_key").String() != "conv" {
 		t.Fatalf("request properties were not preserved: %s", body)
 	}
 }
@@ -129,13 +129,13 @@ func TestBuildCodexWSMessageMovesTurnHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildCodexWSMessage() error = %v", err)
 	}
-	if gjson.GetBytes(message, "type").String() != "response.create" {
-		t.Fatalf("type = %q", gjson.GetBytes(message, "type").String())
+	if ojson.GetBytes(message, "type").String() != "response.create" {
+		t.Fatalf("type = %q", ojson.GetBytes(message, "type").String())
 	}
-	if gjson.GetBytes(message, "client_metadata.x-codex-turn-state").String() != "state-1" {
+	if ojson.GetBytes(message, "client_metadata.x-codex-turn-state").String() != "state-1" {
 		t.Fatalf("turn state not moved into client_metadata: %s", message)
 	}
-	if gjson.GetBytes(message, "client_metadata.x-codex-turn-metadata").String() != "from-body" {
+	if ojson.GetBytes(message, "client_metadata.x-codex-turn-metadata").String() != "from-body" {
 		t.Fatalf("existing client_metadata overwritten: %s", message)
 	}
 }

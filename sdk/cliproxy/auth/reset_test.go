@@ -1272,6 +1272,8 @@ func TestCodexResetIgnoresPreResetCanceledStreamHeaders(t *testing.T) {
 		clock.advance(time.Nanosecond)
 		return UsageFetchResult{Windows: inventory.Windows, Resets: &CredentialResets{}}, nil
 	}
+	// An attempt dispatched before the reset carries an earlier execution sequence.
+	preResetSeq := manager.nextExecutionSeq()
 	if _, _, err := manager.executeReset(context.Background(), reserved, applier, state, inventory, resetChoice{rule: "manual", creditID: "credit"}); err != nil {
 		t.Fatal(err)
 	}
@@ -1291,7 +1293,7 @@ func TestCodexResetIgnoresPreResetCanceledStreamHeaders(t *testing.T) {
 	if !ok || auth == nil {
 		t.Fatal("credential not found")
 	}
-	manager.recordCanceledUpstreamCooldown(ctx, auth, "codex", "gpt-5", "gpt-5", cliproxyexecutor.Options{}, issue6503QuotaError{retryAfter: 10 * time.Minute}, false, cached.resetConfirmedAt.Add(-time.Second))
+	manager.recordCanceledUpstreamCooldown(ctx, auth, "codex", "gpt-5", "gpt-5", cliproxyexecutor.Options{}, issue6503QuotaError{retryAfter: 10 * time.Minute}, false, preResetSeq)
 	if got := manager.UsageSnapshot("a").Windows[0].UsedPercent; got != 0 {
 		t.Fatalf("pre-reset canceled stream overwrote reset usage: %v, want 0", got)
 	}

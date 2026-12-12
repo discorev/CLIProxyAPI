@@ -6,10 +6,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 func (e *ClaudeExecutor) prepareClaudeNativePassthroughRequest(
@@ -29,8 +28,8 @@ func (e *ClaudeExecutor) prepareClaudeNativePassthroughRequest(
 	}
 
 	body := originalPayload
-	if currentModel := gjson.GetBytes(body, "model").String(); upstreamModel != "" && currentModel != upstreamModel {
-		updated, errSet := sjson.SetBytes(body, "model", upstreamModel)
+	if currentModel := ojson.GetBytes(body, "model").String(); upstreamModel != "" && currentModel != upstreamModel {
+		updated, errSet := ojson.SetBytes(body, "model", upstreamModel)
 		if errSet != nil {
 			return nil, nil, fmt.Errorf("set Claude passthrough model: %w", errSet)
 		}
@@ -38,7 +37,7 @@ func (e *ClaudeExecutor) prepareClaudeNativePassthroughRequest(
 	}
 
 	fingerprint := resolveClaudeFingerprintPolicy(e.cfg, auth, apiKey)
-	if fingerprint.AuthIsOAuthToken && !countTokens && gjson.GetBytes(body, "metadata").Exists() {
+	if fingerprint.AuthIsOAuthToken && !countTokens && ojson.GetBytes(body, "metadata").Exists() {
 		updated, _, errMetadata := helps.ApplyClaudeCredentialMetadata(body, auth, claudeSessionID)
 		if errMetadata != nil {
 			return nil, nil, fmt.Errorf("apply Claude passthrough credential metadata: %w", errMetadata)

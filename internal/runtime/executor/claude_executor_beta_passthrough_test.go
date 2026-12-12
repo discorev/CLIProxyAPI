@@ -24,7 +24,7 @@ const claudeUnmanagedTestBeta = "future-feature-2030-01-01"
 // A caller the cloak does not recognize (a Claude Code newer than the pinned
 // profile) keeps betas the proxy does not manage: dropping them fails whole
 // turns whose features need the missing authorization (#5738). per-turn-control
-// is now assembled for fable-5-1, so this uses a beta that is still unmanaged.
+// and message-threads are now assembled, so this uses a beta that is still unmanaged.
 func TestApplyClaudeHeaders_ForwardsUnmanagedCallerBetas(t *testing.T) {
 	t.Parallel()
 
@@ -97,8 +97,17 @@ func TestApplyClaudeHeaders_PreservesNativeGatewayHintsOnly(t *testing.T) {
 			}
 			for key, values := range incoming {
 				got := req.Header.Get(key)
-				if tt.confirmed && got != values[0] {
-					t.Errorf("%s = %q, want %q", key, got, values[0])
+				if tt.confirmed {
+					if got != values[0] {
+						t.Errorf("%s = %q, want %q", key, got, values[0])
+					}
+					continue
+				}
+				if strings.EqualFold(key, "x-claude-code-request-class") {
+					if got != "main" {
+						t.Errorf("unconfirmed caller %s = %q, want authoritative main", key, got)
+					}
+					continue
 				}
 				// The cloak derives its own request class for an unconfirmed
 				// caller (a main turn here); every other hint is dropped.
@@ -153,6 +162,63 @@ func TestApplyClaudeHeaders_ForwardsUnmanagedCallerBetas_OAuth(t *testing.T) {
 	}
 	if !strings.Contains(betas, "prompt-caching-scope-2026-01-05,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01") {
 		t.Fatalf("Anthropic-Beta = %q, want fable-5-1 per-turn-control assembled", betas)
+	}
+}
+
+func TestClaudePassthroughEntrypoint_ParsesUserAgentWithTrailingFields(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		body    []byte
+		headers http.Header
+		want    string
+	}{
+		{
+			name:    "billing header takes precedence",
+			body:    []byte(`{"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.334.abc; cc_entrypoint=claude-desktop-3p;"}]}`),
+			headers: http.Header{"User-Agent": {"claude-cli/2.1.334 (external, sdk-cli)"}},
+			want:    "claude-desktop-3p",
+		},
+		{
+			name:    "user-agent fallback with agent-sdk suffix",
+			body:    []byte(`{"system":[{"type":"text","text":"You are a security monitor."}]}`),
+			headers: http.Header{"User-Agent": {"claude-cli/2.1.334 (external, claude-desktop-3p, agent-sdk/0.3.334)"}},
+			want:    "claude-desktop-3p",
+		},
+		{
+			name:    "user-agent fallback with trailing workload field",
+			body:    []byte(`{}`),
+			headers: http.Header{"User-Agent": {"claude-cli/2.1.334 (external, sdk-cli, workload/cron)"}},
+			want:    "sdk-cli",
+		},
+		{
+			name:    "user-agent fallback case-insensitive external token",
+			body:    []byte(`{}`),
+			headers: http.Header{"User-Agent": {"claude-cli/2.1.334 (External, sdk-ts, agent-sdk/0.3.334)"}},
+			want:    "sdk-ts",
+		},
+		{
+			name:    "user-agent fallback simple entrypoint",
+			body:    []byte(`{}`),
+			headers: http.Header{"User-Agent": {"claude-cli/2.1.321 (external, sdk-cli)"}},
+			want:    "sdk-cli",
+		},
+		{
+			name:    "non-external or empty entrypoint falls back to cli",
+			body:    []byte(`{}`),
+			headers: http.Header{"User-Agent": {"claude-cli/2.1.334 (external, , agent-sdk/0.3.334)"}},
+			want:    config.ClaudeCloakEntrypointCLI,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := claudePassthroughEntrypoint(tc.body, tc.headers); got != tc.want {
+				t.Fatalf("claudePassthroughEntrypoint() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

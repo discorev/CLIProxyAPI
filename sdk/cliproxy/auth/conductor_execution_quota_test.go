@@ -128,13 +128,18 @@ func TestExecutionAttemptsDoNotReuseQuotaResponseHeaders(t *testing.T) {
 				switch result.AuthID {
 				case firstID:
 					sawExecute = true
-					if result.StartedAt.Before(beforeExecute) || result.StartedAt.After(afterExecute) {
+					// Streams order attempts by ExecutionSeq instead of StartedAt.
+					if test.name == "stream" {
+						if result.ExecutionSeq == 0 {
+							t.Fatalf("executed stream result has no execution sequence: %+v", result)
+						}
+					} else if result.StartedAt.Before(beforeExecute) || result.StartedAt.After(afterExecute) {
 						t.Fatalf("executed result start = %v, want between %v and %v", result.StartedAt, beforeExecute, afterExecute)
 					}
 				case secondID:
 					sawPrepare = true
-					if !result.StartedAt.IsZero() {
-						t.Fatalf("prepare failure has an upstream start: %v", result.StartedAt)
+					if !result.StartedAt.IsZero() || result.ExecutionSeq != 0 {
+						t.Fatalf("prepare failure has an upstream start: %v (seq %d)", result.StartedAt, result.ExecutionSeq)
 					}
 				}
 			}
@@ -236,7 +241,7 @@ func TestSyncMetadataSessionToContext(t *testing.T) {
 	}
 }
 
-func TestApplyRequestAfterAuthInterceptorSessionClearing(t *testing.T) {
+func TestPrepareRequestAfterAuthSessionClearing(t *testing.T) {
 	req := cliproxyexecutor.Request{
 		Model:   "gpt-5.6-luna",
 		Payload: nil,
@@ -256,7 +261,7 @@ func TestApplyRequestAfterAuthInterceptorSessionClearing(t *testing.T) {
 		},
 	}
 
-	finalReq, finalOpts, err := applyRequestAfterAuthInterceptor(context.Background(), nil, "openai", req, opts, "gpt-5.6-luna")
+	finalReq, finalOpts, err := prepareRequestAfterAuth(context.Background(), nil, nil, "openai", req, opts, "gpt-5.6-luna")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -308,7 +313,7 @@ func TestGhostParentElimination(t *testing.T) {
 	}
 }
 
-func TestApplyRequestAfterAuthInterceptorPreservesOriginalRequestSessionOnUnrelatedHeaderChange(t *testing.T) {
+func TestPrepareRequestAfterAuthPreservesOriginalRequestSessionOnUnrelatedHeaderChange(t *testing.T) {
 	bodyWithSession := []byte(`{"session_id":"important-session"}`)
 	req := cliproxyexecutor.Request{
 		Model:   "gpt-5.6-luna",
@@ -329,7 +334,7 @@ func TestApplyRequestAfterAuthInterceptorPreservesOriginalRequestSessionOnUnrela
 		},
 	}
 
-	_, finalOpts, err := applyRequestAfterAuthInterceptor(context.Background(), nil, "openai", req, opts, "gpt-5.6-luna")
+	_, finalOpts, err := prepareRequestAfterAuth(context.Background(), nil, nil, "openai", req, opts, "gpt-5.6-luna")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -339,7 +344,7 @@ func TestApplyRequestAfterAuthInterceptorPreservesOriginalRequestSessionOnUnrela
 	}
 }
 
-func TestApplyRequestAfterAuthInterceptorPreservesLCPHierarchyOnUnrelatedHeaderChange(t *testing.T) {
+func TestPrepareRequestAfterAuthPreservesLCPHierarchyOnUnrelatedHeaderChange(t *testing.T) {
 	req := cliproxyexecutor.Request{
 		Model:   "gpt-5.6-luna",
 		Payload: []byte(`{"messages":[{"role":"user","content":"hello"}]}`),
@@ -360,7 +365,7 @@ func TestApplyRequestAfterAuthInterceptorPreservesLCPHierarchyOnUnrelatedHeaderC
 		},
 	}
 
-	_, finalOpts, err := applyRequestAfterAuthInterceptor(context.Background(), nil, "openai", req, opts, "gpt-5.6-luna")
+	_, finalOpts, err := prepareRequestAfterAuth(context.Background(), nil, nil, "openai", req, opts, "gpt-5.6-luna")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -380,7 +385,7 @@ func TestApplyRequestAfterAuthInterceptorPreservesLCPHierarchyOnUnrelatedHeaderC
 	}
 }
 
-func TestApplyRequestAfterAuthInterceptor_OverridesPath_Issue6196(t *testing.T) {
+func TestPrepareRequestAfterAuth_OverridesPath_Issue6196(t *testing.T) {
 	req := cliproxyexecutor.Request{
 		Model:   "gpt-image-2.5",
 		Payload: []byte(`{"model":"gpt-image-2.5","prompt":"edit this"}`),
@@ -397,7 +402,7 @@ func TestApplyRequestAfterAuthInterceptor_OverridesPath_Issue6196(t *testing.T) 
 		},
 	}
 
-	finalReq, finalOpts, err := applyRequestAfterAuthInterceptor(context.Background(), nil, "openai-compatibility", req, opts, "gpt-image-2.5")
+	finalReq, finalOpts, err := prepareRequestAfterAuth(context.Background(), nil, nil, "openai-compatibility", req, opts, "gpt-image-2.5")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
