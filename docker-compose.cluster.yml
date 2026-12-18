@@ -1,6 +1,6 @@
 services:
   cli-proxy-api:
-    image: ${CLI_PROXY_IMAGE:-ghcr.io/discorev/cli-proxy-api:latest}
+    image: ${CLI_PROXY_IMAGE:-ghcr.io/discorev/oprox:latest}
     pull_policy: always
     build:
       context: .
@@ -25,6 +25,6 @@ services:
           exit 1
         fi
 
-        exec ./CLIProxyAPI -home-jwt "$$HOME_JWT"
+        exec ./oprox -home-jwt "$$HOME_JWT"
       '
     restart: unless-stopped

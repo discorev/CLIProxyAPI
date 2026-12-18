@@ -27,10 +27,10 @@ import (
 )
 
 const (
-	defaultManagementReleaseURL  = "https://api.github.com/repos/discorev/Cli-Proxy-API-Management-Center/releases/latest"
-	defaultManagementFallbackURL = "https://github.com/discorev/Cli-Proxy-API-Management-Center/releases/latest/download/management.html"
+	defaultManagementReleaseURL  = "https://api.github.com/repos/discorev/oprox-dashboard/releases/latest"
+	defaultManagementFallbackURL = "https://github.com/discorev/oprox-dashboard/releases/latest/download/management.html"
 	managementAssetName          = "management.html"
-	httpUserAgent                = "CLIProxyAPI-management-updater"
+	httpUserAgent                = "oprox-management-updater"
 	managementSyncMinInterval    = 30 * time.Second
 	updateCheckInterval          = 3 * time.Hour
 	maxAssetDownloadSize         = 50 << 20 // 10 MB safety limit for management asset downloads
@@ -349,7 +349,7 @@ func resolveReleaseURL(repo string) string {
 }
 
 func isLegacyManagementRepository(owner string, repo string) bool {
-	return strings.EqualFold(owner, "router-for-me") &&
+	return (strings.EqualFold(owner, "router-for-me") || strings.EqualFold(owner, "discorev")) &&
 		strings.EqualFold(strings.TrimSuffix(repo, ".git"), "Cli-Proxy-API-Management-Center")
 }
 

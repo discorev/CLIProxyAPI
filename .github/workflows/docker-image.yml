@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/discorev/cli-proxy-api
+  IMAGE: ghcr.io/discorev/oprox
   MODELS_REPOSITORY_URL: https://github.com/discorev/ai-models.git
 
 jobs:

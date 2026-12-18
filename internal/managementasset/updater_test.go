@@ -101,6 +101,16 @@ func TestResolveReleaseURL(t *testing.T) {
 			want: defaultManagementReleaseURL,
 		},
 		{
+			name: "previous fork repository migrates to oprox",
+			repo: "https://github.com/discorev/Cli-Proxy-API-Management-Center.git",
+			want: "https://api.github.com/repos/discorev/oprox-dashboard/releases/latest",
+		},
+		{
+			name: "previous fork API migrates to oprox",
+			repo: "https://api.github.com/repos/discorev/Cli-Proxy-API-Management-Center/releases/latest",
+			want: defaultManagementReleaseURL,
+		},
+		{
 			name: "legacy upstream repository migrates to fork",
 			repo: "https://github.com/router-for-me/Cli-Proxy-API-Management-Center",
 			want: defaultManagementReleaseURL,
