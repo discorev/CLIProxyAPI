@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	latestReleaseURL       = "https://api.github.com/repos/discorev/CLIProxyAPI/releases/latest"
-	latestReleaseUserAgent = "CLIProxyAPI"
+	latestReleaseURL       = "https://api.github.com/repos/discorev/oprox/releases/latest"
+	latestReleaseUserAgent = "oprox"
 )
 
 func (h *Handler) GetConfig(c *gin.Context) {

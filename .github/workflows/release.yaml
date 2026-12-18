@@ -32,7 +32,7 @@ jobs:
 
           git fetch --force --tags
           previous_tag=""
-          if previous_tag_value="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null)"; then
+          if previous_tag_value="$(git describe --tags --match 'v*-fork.*' --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null)"; then
             previous_tag="$previous_tag_value"
             changelog_range="${previous_tag}..${GITHUB_REF_NAME}"
           else
@@ -54,6 +54,11 @@ jobs:
           fi
 
           {
+            if [[ -n "$previous_tag" ]] && git grep -qF 'ghcr.io/discorev/cli-proxy-api' "$previous_tag" -- .github/workflows/docker-image.yml; then
+              printf '## Upgrade to oprox\n\n'
+              printf 'Switch to `ghcr.io/discorev/oprox:%s` or `ghcr.io/discorev/oprox:latest`. The old `ghcr.io/discorev/cli-proxy-api` image stops at `%s` and will no longer receive updates.\n\n' "$GITHUB_REF_NAME" "$previous_tag"
+              printf 'The executable is now `oprox`. Update any custom commands. Existing config, auth and log mounts keep their paths.\n\n'
+            fi
             if [[ -s "$changelog_entries_file" ]]; then
               printf '## Changelog\n\n'
               cat "$changelog_entries_file"

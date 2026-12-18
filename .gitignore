@@ -1,4 +1,5 @@
 # Binaries
+/oprox
 cli-proxy-api
 *.exe
 

@@ -3,7 +3,7 @@
 Go 1.26+ proxy server providing OpenAI/Gemini/Claude/Codex compatible APIs with OAuth and round-robin load balancing.
 
 ## Repository
-**discorev/CLIProxyAPI** (`origin`), a fork of router-for-me/CLIProxyAPI. Releases are tagged `vX.Y.Z-fork.N`. The dashboard fork is discorev/Cli-Proxy-API-Management-Center.
+**discorev/oprox** (`origin`), a fork of router-for-me/CLIProxyAPI. Releases are tagged `vX.Y.Z-fork.N`. The dashboard fork is discorev/oprox-dashboard.
 
 ### Upstream
 - `upstream`: router-for-me/CLIProxyAPI. Never push or open PRs there unless asked.
@@ -21,7 +21,7 @@ The fork exists to:
 - let new Claude Code features work without a gateway change each time (see Claude native passthrough);
 - make better use of multiple subscriptions (see `intelligent-fill`, the usage cache and reset auto-apply).
 
-- **Distribution:** the fork publishes its own images, `ghcr.io/discorev/cli-proxy-api`, because upstream's images lack its changes. Containers run in UTC, and CI builds images only, with no binary releases.
+- **Distribution:** the fork publishes its own images, `ghcr.io/discorev/oprox`, because upstream's images lack its changes. Containers run in UTC, and CI builds images only, with no binary releases.
 - **Management panel:** defaults to the dashboard fork, and an explicit upstream panel repo is redirected to it. The fork's panel uses fork-only APIs, and the upstream panel lacks them.
 - **Model catalogs:** fetched from `discorev/ai-models`, so new Claude and Codex models can be added as soon as they ship. Twice in a row, upstream's model file lagged new releases and the models were unusable through the router. That lag is why the fork was started.
 - **Claude native passthrough:** genuine Claude Code / Agent SDK requests are forwarded unchanged except for auth. Server-side features such as the auto-mode classifier need the client's betas, `safeguards` field and real version to reach Anthropic intact. User payload rules are deliberately not applied to these requests; this is an intended exception to the payload-barrier rule in Code Conventions.
@@ -38,7 +38,7 @@ The fork exists to:
 ## Commands
 ```bash
 gofmt -w . # Format (required after Go changes)
-go build -o cli-proxy-api ./cmd/server # Build
+go build -o oprox ./cmd/server # Build
 go run ./cmd/server # Run dev server
 go test ./... # Run all tests
 go test -v -run TestName ./path/to/pkg # Run single test
